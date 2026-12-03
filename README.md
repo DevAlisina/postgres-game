@@ -9,3 +9,10 @@ Open `project.godot` in Godot and run the main scene. On desktop, click to captu
 Every branch push on GitHub runs the Android APK workflow. A successful build creates a prerelease for that commit with `postgres-game.apk` attached. The APK targets API 34, supports Android 6 (API 23) and newer, and contains ARMv7 and ARM64 builds. The device needs OpenGL ES 3.0.
 
 Each CI build uses a fresh debug signing key. To install a newer prerelease over a previous CI build, uninstall the old APK first.
+
+The expanded map includes an annex with a walkable staircase and balcony, a lit service tunnel, and landscaped islands. Landscape rendering expands to fill wide displays. Camera sway and step motion follow actual ground speed.
+
+## Texture sources
+
+- Poly Haven (CC0): [concrete](https://polyhaven.com/a/concrete_wall_008), [asphalt](https://polyhaven.com/a/asphalt_02), and [rock](https://polyhaven.com/a/rock_boulder_dry).
+- Poly Haven (CC0): [brick](https://polyhaven.com/a/brick_wall_001), [grass](https://polyhaven.com/a/grass_path_2), and [wood](https://polyhaven.com/a/wood_planks_dirt).
