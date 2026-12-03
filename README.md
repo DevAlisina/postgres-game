@@ -6,6 +6,6 @@ Open `project.godot` in Godot and run the main scene. On desktop, click to captu
 
 ## Android builds
 
-Every branch push on GitHub runs the Android APK workflow. A successful build creates a prerelease for that commit with `postgres-game.apk` attached. The APK targets API 36, supports Android 6 (API 23) and newer, and contains ARMv7 and ARM64 builds. The device needs OpenGL ES 3.0.
+Every branch push on GitHub runs the Android APK workflow. A successful build creates a prerelease for that commit with `postgres-game.apk` attached. The APK targets API 34, supports Android 6 (API 23) and newer, and contains ARMv7 and ARM64 builds. The device needs OpenGL ES 3.0.
 
 Each CI build uses a fresh debug signing key. To install a newer prerelease over a previous CI build, uninstall the old APK first.
