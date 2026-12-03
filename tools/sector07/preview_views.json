@@ -1,0 +1,8 @@
+[
+  {"name":"01-south-entrance","x":0.6,"y":1.75,"z":22.4,"yaw":0,"pitch":0,"fov":70},
+  {"name":"02-central-avenue","x":-2.4,"y":1.75,"z":9,"yaw":-9,"pitch":5,"fov":70},
+  {"name":"03-west-cross-street","x":1,"y":1.75,"z":0,"yaw":90,"pitch":3,"fov":75},
+  {"name":"04-east-cross-street","x":-1,"y":1.75,"z":-0.5,"yaw":-90,"pitch":3,"fov":75},
+  {"name":"05-north-terminal","x":1.5,"y":1.75,"z":-18,"yaw":8,"pitch":7,"fov":70},
+  {"name":"06-elevated-overview","x":0,"y":23,"z":24,"yaw":0,"pitch":-35,"fov":75}
+]

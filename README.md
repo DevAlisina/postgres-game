@@ -8,6 +8,18 @@ Open `project.godot` in Godot and run `game/sector07/district.tscn`. The distric
 
 Every branch push runs the Android APK workflow (Godot 4.4.1, API 34 target). Forward+ is selected for desktop and mobile. Minimum Android is 9 (API 28), with Vulkan-capable hardware; the advanced effects are GPU intensive. Preview APKs include only ARM64 (arm64-v8a) native libraries to reduce download size; 32-bit and x86 devices are not supported by these builds. Each CI build uses a fresh debug signing key; uninstall a previous CI APK before updating.
 
+## City render previews
+
+The [City Render Preview workflow](https://github.com/DevAlisina/postgres-game/actions/workflows/city-preview.yml) renders the real district without building or installing an APK. It runs automatically when the game or preview configuration changes, or manually via **Run workflow**. Select Forward+ (default) or Mobile and optionally supply a JSON array of 1–12 cameras. For example:
+
+```json
+[{"name":"street","x":0.6,"y":1.75,"z":22.4,"yaw":0,"pitch":0,"fov":70}]
+```
+
+Coordinates are in Godot world metres (Y is up); angles are degrees, yaw 0 looks towards -Z, positive yaw turns towards -X, and positive pitch looks up. FOV is vertical. Leave the input blank for the six views in `tools/sector07/preview_views.json`. The artifact contains 1280 × 720 PNGs, a manifest with camera and rendering metadata, and the render log. No player/HUD is shown.
+
+The GitHub Linux runner renders using Mesa software Vulkan (lavapipe) and Xvfb, not the phone's GPU. These are visual reference images, not a test of Mali driver correctness or Android frame rate.
+
 ## Asset library
 
 - `game/sector07/district.glb`: the complete assembled district, divided into a 5 × 5 grid for culling.

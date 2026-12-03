@@ -1,0 +1,90 @@
+name: City Render Preview
+
+on:
+  push:
+    paths:
+      - 'game/**'
+      - 'project.godot'
+      - 'tools/sector07/render_previews.gd'
+      - 'tools/sector07/preview_views.json'
+      - '.github/workflows/city-preview.yml'
+  workflow_dispatch:
+    inputs:
+      renderer:
+        description: 'Rendering method'
+        type: choice
+        default: forward_plus
+        options:
+          - forward_plus
+          - mobile
+      views:
+        description: 'Optional camera JSON array (name,x,y,z,yaw,pitch,fov); blank uses presets'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: 4.4.1
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install virtual display and software Vulkan
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth mesa-vulkan-drivers vulkan-tools
+          icd="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -n "$icd"
+          echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
+
+      - name: Install Godot
+        run: |
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          curl --fail --silent --show-error --location --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
+          mkdir -p "$RUNNER_TEMP/godot-bin"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot-bin"
+          mv "$RUNNER_TEMP/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$RUNNER_TEMP/godot-bin/godot"
+          echo "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
+
+      - name: Import project
+        run: godot --headless --path . --editor --import
+
+      - name: Render camera views
+        shell: bash
+        env:
+          CAMERA_JSON: ${{ inputs.views }}
+          RENDERER: ${{ inputs.renderer || 'forward_plus' }}
+        run: |
+          case "$RENDERER" in forward_plus|mobile) ;; *) exit 1 ;; esac
+          views="$RUNNER_TEMP/preview-views.json"
+          if [[ -n "$CAMERA_JSON" ]]; then
+            printf '%s\n' "$CAMERA_JSON" > "$views"
+          else
+            cp tools/sector07/preview_views.json "$views"
+          fi
+          python3 -m json.tool "$views" > /dev/null
+          mkdir -p "$RUNNER_TEMP/city-previews"
+          xvfb-run -a -s '-screen 0 1600x1000x24' \
+            godot --path . --display-driver x11 --audio-driver Dummy \
+            --rendering-method "$RENDERER" --rendering-driver vulkan --resolution 1280x720 \
+            --script tools/sector07/render_previews.gd -- "$views" "$RUNNER_TEMP/city-previews" "$RENDERER" \
+            2>&1 | tee "$RUNNER_TEMP/city-previews/render.log"
+          test -s "$RUNNER_TEMP/city-previews/manifest.json"
+
+      - name: Upload rendered PNGs
+        uses: actions/upload-artifact@v4
+        with:
+          name: city-previews-${{ inputs.renderer || 'forward_plus' }}
+          path: |
+            ${{ runner.temp }}/city-previews/*.png
+            ${{ runner.temp }}/city-previews/manifest.json
+            ${{ runner.temp }}/city-previews/render.log
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
