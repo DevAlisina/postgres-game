@@ -69,12 +69,40 @@ jobs:
             echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
           } >> "$GITHUB_ENV"
 
+      - name: Configure fallback for rate-limited Maven dependency
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/postgres-maven.gradle" <<'GRADLE'
+          gradle.beforeProject { project ->
+              [project.buildscript.repositories, project.repositories].each { repositories ->
+                  repositories.maven {
+                      name = "ErrorProneCentralMirror"
+                      url = project.uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                      content { includeModule("com.google.errorprone", "error_prone_annotations") }
+                  }
+                  def mirror = repositories.named("ErrorProneCentralMirror").get()
+                  repositories.remove(mirror)
+                  repositories.addFirst(mirror)
+              }
+          }
+          GRADLE
+
       - name: Export and verify installable APK
         run: |
           godot --headless --path . --editor --import
-          godot --headless --path . --quit-after 10
+          godot --headless --path . --quit-after 10 2>&1 | tee "$RUNNER_TEMP/godot-smoke.log"
+          if grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script' "$RUNNER_TEMP/godot-smoke.log"; then
+            exit 1
+          fi
           mkdir -p build
-          godot --headless --path . --export-debug Android build/postgres-game.apk
+          for attempt in 1 2 3; do
+            if godot --headless --path . --export-debug Android build/postgres-game.apk; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            rm -f build/postgres-game.apk
+            sleep "$((attempt * 12))"
+          done
           tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
           "$tools/apksigner" verify --verbose build/postgres-game.apk
           manifest="$("$tools/aapt" dump badging build/postgres-game.apk)"

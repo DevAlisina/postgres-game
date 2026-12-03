@@ -1,6 +1,7 @@
 extends Node3D
 
 const Player = preload("res://game/player.gd")
+const ServiceWing = preload("res://game/service_wing.gd")
 
 var concrete := textured("#bbc9c7", preload("res://game/textures/concrete.jpg"), 0.65)
 var brick := textured("#f4d8c2", preload("res://game/textures/brick.jpg"), 0.48)
@@ -18,19 +19,21 @@ var paint := material("#ebbf63")
 var ceiling := material("#263039")
 var pale := material("#c4cecb")
 var player := Player.new()
+var treetops: Array[MeshInstance3D] = []
+var wind_time := 0.0
 
 func _ready() -> void:
-	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color("#5686a1")
-	sky_material.sky_horizon_color = Color("#b9d3d7")
+	var sky_material := ShaderMaterial.new()
+	sky_material.shader = preload("res://game/overcast.gdshader")
 	var sky := Sky.new()
 	sky.sky_material = sky_material
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("#acbed5")
-	environment.ambient_light_energy = 0.48
+	environment.ambient_light_energy = 0.43
 	environment.fog_enabled = true
 	environment.fog_light_color = Color("#9eb9c1")
 	environment.fog_density = 0.004
@@ -44,7 +47,7 @@ func _ready() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-35, -40, 0)
 	sun.light_color = Color("#ffe1ac")
-	sun.light_energy = 0.95
+	sun.light_energy = 0.78
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 64.0
 	add_child(sun)
@@ -53,6 +56,9 @@ func _ready() -> void:
 	build_service_annex()
 	build_tunnel()
 	build_landscaping()
+	var wing := ServiceWing.new()
+	add_child(wing)
+	wing.setup(self)
 	player.position = Vector3(0, 0.1, 23)
 	add_child(player)
 
@@ -64,11 +70,19 @@ func _ready() -> void:
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(hud)
 
+func _physics_process(delta: float) -> void:
+	wind_time += delta
+	for i in range(treetops.size()):
+		treetops[i].rotation.z = sin(wind_time * 0.89 + i * 0.71) * 0.018
+
 func build_yard() -> void:
-	box("Asphalt floor", Vector3(0, -0.3, 4), Vector3(68, 0.6, 60), asphalt)
+	# Leave the annex basement opening clear in both the yard and the building slab.
+	for section in [Vector4(-34,-24,-26,34),Vector4(-20,34,-26,34),
+			Vector4(-24,-20,-26,-9),Vector4(-24,-20,-1,34)]:
+		box("Asphalt floor", Vector3((section.x+section.y)*0.5,-0.3,(section.z+section.w)*0.5),
+			Vector3(section.y-section.x,0.6,section.w-section.z),asphalt)
 	box("West boundary", Vector3(-34, 2, 4), Vector3(0.5, 4, 60), concrete)
 	box("East boundary", Vector3(34, 2, 4), Vector3(0.5, 4, 60), concrete)
-	box("South boundary", Vector3(0, 2, 34), Vector3(68, 4, 0.5), concrete)
 	box("North boundary", Vector3(0, 2, -26), Vector3(68, 4, 0.5), concrete)
 
 	box("Warehouse west wall", Vector3(-15, 2.5, -13), Vector3(0.5, 5, 18), steel)
@@ -119,7 +133,10 @@ func build_yard() -> void:
 
 func build_service_annex() -> void:
 	var center_x := -24.0
-	box("Annex slab", Vector3(center_x, -0.12, -4), Vector3(14, 0.25, 13), concrete)
+	for section in [Vector4(-31,-24,-10.5,2.5),Vector4(-20,-17,-10.5,2.5),
+			Vector4(-24,-20,-10.5,-9),Vector4(-24,-20,-1,2.5)]:
+		box("Annex slab",Vector3((section.x+section.y)*0.5,-0.12,(section.z+section.w)*0.5),
+			Vector3(section.y-section.x,0.25,section.w-section.z),concrete)
 	box("Annex back", Vector3(center_x, 3.5, -10.5), Vector3(14, 7, 0.45), brick)
 	for x in [-31.0, -17.0]:
 		box("Annex side", Vector3(x, 3.5, -4), Vector3(0.45, 7, 13), brick)
@@ -226,6 +243,7 @@ func tree_at(origin: Vector3, size: float) -> void:
 		var canopy := place_mesh(crown, origin + offset * size, leaves if offset.x < 0 else new_leaves)
 		canopy.scale = Vector3(2.65, 2.25, 2.6) * size
 		canopy.rotation.y = offset.z
+		treetops.append(canopy)
 
 func rock_at(center: Vector3, dimensions: Vector3, angle: float) -> void:
 	var mesh := SphereMesh.new()
@@ -308,6 +326,12 @@ func box(label: String, center: Vector3, dimensions: Vector3, finish: StandardMa
 	var piece: Node3D
 	if solid:
 		piece = StaticBody3D.new()
+		if finish == asphalt:
+			piece.set_meta("surface_sound", "asphalt")
+		elif finish == grass:
+			piece.set_meta("surface_sound", "grass")
+		elif finish == steel or finish.metallic > 0.4:
+			piece.set_meta("surface_sound", "metal")
 		var shape := BoxShape3D.new()
 		shape.size = dimensions
 		var collision := CollisionShape3D.new()
@@ -322,6 +346,9 @@ func box(label: String, center: Vector3, dimensions: Vector3, finish: StandardMa
 	var visual := MeshInstance3D.new()
 	visual.mesh = mesh
 	visual.material_override = finish
+	if not solid and maxf(dimensions.x, maxf(dimensions.y, dimensions.z)) < 0.65:
+		visual.visibility_range_end = 24.0
+		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	piece.add_child(visual)
 	add_child(piece, true)
 	return piece

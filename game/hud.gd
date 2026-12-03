@@ -9,6 +9,15 @@ func _draw() -> void:
 	var screen := get_viewport_rect().size
 	var center := screen * 0.5
 	draw_circle(center, 2.0, Color(1.0, 1.0, 1.0, 0.8), true, -1.0, true)
+	if is_instance_valid(player.focused_door):
+		var rect: Rect2 = player.interaction_rect()
+		draw_rect(rect, Color(0.05, 0.08, 0.09, 0.9))
+		draw_rect(rect, Color("#d5b573"), false, 1.3)
+		var action := "Close door" if player.focused_door.opened else "Open door"
+		if not OS.has_feature("mobile") and not player.touch_seen:
+			action = "E  /  " + action
+		draw_string(ThemeDB.fallback_font, rect.position + Vector2(0, 35),
+			action, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 16, Color.WHITE)
 	if player.move_finger != -1:
 		draw_circle(player.stick_origin, 62.0, Color(0.04, 0.08, 0.1, 0.62), true, -1.0, true)
 		draw_arc(player.stick_origin, 62.0, 0, TAU, 48, Color(1, 1, 1, 0.55), 2.0, true)

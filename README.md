@@ -16,3 +16,10 @@ The expanded map includes an annex with a walkable staircase and balcony, a lit 
 
 - Poly Haven (CC0): [concrete](https://polyhaven.com/a/concrete_wall_008), [asphalt](https://polyhaven.com/a/asphalt_02), and [rock](https://polyhaven.com/a/rock_boulder_dry).
 - Poly Haven (CC0): [brick](https://polyhaven.com/a/brick_wall_001), [grass](https://polyhaven.com/a/grass_path_2), and [wood](https://polyhaven.com/a/wood_planks_dirt).
+
+The service garage, electrical room and annex connect through the underground shelter.
+Aim at a nearby door and tap **Open door** or **Close door**. On desktop use **E**.
+Look down to see the worker's clothing and footsteps animate as you walk.
+
+Additional textures are from Poly Haven (CC0): [cobblestones](https://polyhaven.com/a/cobblestone_floor_08), [metal](https://polyhaven.com/a/metal_plate), [denim](https://polyhaven.com/a/denim_fabric_03), and [leather](https://polyhaven.com/a/brown_leather).
+The sample prints use Unsplash photos [Mountains](https://images.unsplash.com/photo-1464822759023-fed622ff2c3b), [Forest](https://images.unsplash.com/photo-1473448912268-2022ce9509d8), and [Sky](https://images.unsplash.com/photo-1519608487953-e999c86e7455).
