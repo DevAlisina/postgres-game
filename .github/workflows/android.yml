@@ -30,7 +30,7 @@ jobs:
 
       - name: Install Android SDK packages
         run: |
-          sdkmanager "platforms;android-34" "platforms;android-36" "build-tools;${ANDROID_BUILD_TOOLS}"
+          sdkmanager "platforms;android-34" "build-tools;${ANDROID_BUILD_TOOLS}"
 
       - name: Install Godot and Android export template
         run: |
@@ -79,7 +79,7 @@ jobs:
           "$tools/apksigner" verify --verbose build/postgres-game.apk
           manifest="$("$tools/aapt" dump badging build/postgres-game.apk)"
           grep -Fx "sdkVersion:'23'" <<< "$manifest"
-          grep -Fx "targetSdkVersion:'36'" <<< "$manifest"
+          grep -Fx "targetSdkVersion:'34'" <<< "$manifest"
 
       - name: Publish GitHub prerelease
         env:
