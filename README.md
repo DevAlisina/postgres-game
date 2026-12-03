@@ -6,7 +6,7 @@ Open `project.godot` in Godot and run `game/sector07/district.tscn`. The distric
 
 ## Android builds
 
-Every branch push runs the Android APK workflow (Godot 4.4.1, API 34 target). Forward+ is selected for desktop and mobile. Minimum Android is 9 (API 28), with Vulkan-capable hardware; the advanced effects are GPU intensive. ARMv7 and ARM64 builds are retained. Each CI build uses a fresh debug signing key; uninstall a previous CI APK before updating.
+Every branch push runs the Android APK workflow (Godot 4.4.1, API 34 target). Forward+ is selected for desktop and mobile. Minimum Android is 9 (API 28), with Vulkan-capable hardware; the advanced effects are GPU intensive. Preview APKs include only ARM64 (arm64-v8a) native libraries to reduce download size; 32-bit and x86 devices are not supported by these builds. Each CI build uses a fresh debug signing key; uninstall a previous CI APK before updating.
 
 ## Asset library
 
