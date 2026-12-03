@@ -1,6 +1,6 @@
 # Postgres Game
 
-A small first-person 3D Android prototype made with Godot 4.5.1 and the Compatibility renderer. The test map has a covered warehouse, an open loading yard and a raised dock with a walkable ramp.
+A small first-person 3D Android prototype made with Godot 4.4.1 and the Compatibility renderer. The test map has a covered warehouse, an open loading yard and a raised dock with a walkable ramp.
 
 Open `project.godot` in Godot and run the main scene. On desktop, click to capture the mouse, use WASD to move, and press Esc to release the mouse. On Android, drag the left half of the screen to move and the right half to look around. Both gestures work together.
 
