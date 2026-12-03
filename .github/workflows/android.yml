@@ -1,0 +1,86 @@
+name: Android APK
+
+on:
+  push:
+    branches:
+      - '**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: 4.5.1
+  ANDROID_BUILD_TOOLS: 35.0.1
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platforms;android-35" "platforms;android-36" "build-tools;${ANDROID_BUILD_TOOLS}"
+
+      - name: Install Godot and Android export template
+        run: |
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          curl --fail --silent --show-error --location --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
+          curl --fail --silent --show-error --location --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+
+          mkdir -p "$RUNNER_TEMP/godot-bin" android/build
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot-bin"
+          mv "$RUNNER_TEMP/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$RUNNER_TEMP/godot-bin/godot"
+          echo "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
+
+          template_dir="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$template_dir"
+          unzip -q -j "$RUNNER_TEMP/templates.tpz" 'templates/android_source.zip' 'templates/android_debug.apk' -d "$template_dir"
+          unzip -q "$template_dir/android_source.zip" -d android/build
+          printf '%s' "${GODOT_VERSION}.stable" > android/.build_version
+
+      - name: Configure SDK paths and debug signing
+        run: |
+          mkdir -p "$HOME/.config/godot" "$HOME/.android"
+          keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android \
+            -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname 'CN=Postgres Game CI, O=Android, C=US'
+          cat > "$HOME/.config/godot/editor_settings-4.5.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
+          SETTINGS
+          {
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
+          } >> "$GITHUB_ENV"
+
+      - name: Export and verify installable APK
+        run: |
+          godot --headless --path . --editor --import
+          godot --headless --path . --quit-after 10
+          mkdir -p build
+          godot --headless --path . --export-debug Android build/postgres-game.apk
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          "$tools/apksigner" verify --verbose build/postgres-game.apk
+          manifest="$("$tools/aapt" dump badging build/postgres-game.apk)"
+          grep -Fx "sdkVersion:'23'" <<< "$manifest"
+          grep -Fx "targetSdkVersion:'36'" <<< "$manifest"
+
+      - name: Publish GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "android-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" build/postgres-game.apk \
+            --target "$GITHUB_SHA" --prerelease --title "Android preview ${GITHUB_RUN_NUMBER}" \
+            --notes "Debug-signed APK for Android 6+. Uninstall a previous CI build before updating. Source commit: $GITHUB_SHA"
