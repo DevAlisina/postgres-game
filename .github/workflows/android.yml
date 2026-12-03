@@ -10,8 +10,8 @@ permissions:
   contents: write
 
 env:
-  GODOT_VERSION: 4.5.1
-  ANDROID_BUILD_TOOLS: 35.0.1
+  GODOT_VERSION: 4.4.1
+  ANDROID_BUILD_TOOLS: 34.0.0
 
 jobs:
   build:
@@ -30,7 +30,7 @@ jobs:
 
       - name: Install Android SDK packages
         run: |
-          sdkmanager "platforms;android-35" "platforms;android-36" "build-tools;${ANDROID_BUILD_TOOLS}"
+          sdkmanager "platforms;android-34" "platforms;android-36" "build-tools;${ANDROID_BUILD_TOOLS}"
 
       - name: Install Godot and Android export template
         run: |
@@ -55,7 +55,7 @@ jobs:
           keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android \
             -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
             -validity 10000 -dname 'CN=Postgres Game CI, O=Android, C=US'
-          cat > "$HOME/.config/godot/editor_settings-4.5.tres" <<SETTINGS
+          cat > "$HOME/.config/godot/editor_settings-4.4.tres" <<SETTINGS
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
