@@ -8,6 +8,8 @@ Open `project.godot` in Godot and run `game/sector07/district.tscn`. The distric
 
 Every branch push runs the Android APK workflow (Godot 4.4.1, API 34 target). Forward+ is selected for desktop and mobile. Minimum Android is 9 (API 28), with Vulkan-capable hardware; the advanced effects are GPU intensive. Preview APKs include only ARM64 (arm64-v8a) native libraries to reduce download size; 32-bit and x86 devices are not supported by these builds. Each CI build uses a fresh debug signing key; uninstall a previous CI APK before updating.
 
+Android currently uses a conservative Forward+ diagnostic profile to work around severe rendering corruption and poor performance reported on Redmi 12C (Mali-G52 MC2). On Android only, viewport stretching renders the final scene at a lower resolution, 3D resolution scale is 0.5 (bilinear), volumetric fog, SSR, SSAO, SSIL, SDFGI and glow are disabled, street lights no longer cast shadows, and the moon uses a simpler shadow. Ordinary fog, emissive materials, light colours, geometry and textures remain. Desktop and CI city previews retain the original environment. The workaround needs verification on the affected phone; it is not a confirmed driver fix.
+
 ## City render previews
 
 The [City Render Preview workflow](https://github.com/DevAlisina/postgres-game/actions/workflows/city-preview.yml) renders the real district without building or installing an APK. It runs automatically when the game or preview configuration changes, or manually via **Run workflow**. Select Forward+ (default) or Mobile and optionally supply a JSON array of 1–12 cameras. For example:

@@ -9,6 +9,7 @@ config/features=PackedStringArray("4.4", "Forward Plus")
 window/size/viewport_width=960
 window/size/viewport_height=540
 window/stretch/mode="canvas_items"
+window/stretch/mode.android="viewport"
 window/stretch/aspect="expand"
 window/handheld/orientation=4
 
@@ -21,4 +22,7 @@ common/physics_interpolation=true
 [rendering]
 renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="forward_plus"
+scaling_3d/mode.android=0
+scaling_3d/scale.android=0.5
+lights_and_shadows/directional_shadow/size.mobile=1024
 textures/vram_compression/import_etc2_astc=true

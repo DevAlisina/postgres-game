@@ -21,6 +21,19 @@ func verify() -> void:
 	assert(scene.player.is_on_floor(), "Player must spawn on the walkable ground")
 	assert(scene.player.position.y > -0.1 and scene.player.position.y < 0.25)
 	print("Sector 07 OK: 131 assets, 25 world chunks, 16 lights, wet shader, spawn collision.")
+	# Exercise the Android workaround on the desktop test runner, without
+	# changing the default desktop scene or requiring a physical phone.
+	scene.apply_android_render_profile()
+	var environment: Environment = scene.get_node("NightAtmosphere").environment
+	assert(environment.fog_enabled)
+	assert(not environment.volumetric_fog_enabled)
+	assert(not environment.ssr_enabled and not environment.ssao_enabled)
+	assert(not environment.ssil_enabled and not environment.sdfgi_enabled)
+	assert(not environment.glow_enabled)
+	assert(is_equal_approx(root.scaling_3d_scale, 0.5))
+	for light in scene.get_node("DistrictLights").get_children():
+		assert(not light.shadow_enabled)
+	print("Android safe rendering profile OK (headless configuration test).")
 	scene.queue_free()
 	await process_frame
 	quit()

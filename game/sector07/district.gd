@@ -8,6 +8,37 @@ const LAYOUT = preload("res://game/sector07/layout.tres")
 var player := Player.new()
 var wet_materials: Dictionary = {}
 
+func _enter_tree() -> void:
+	# Keep the full Forward+ scene for desktop and CI previews. Android gets
+	# a conservative Vulkan profile before the environment enters the tree.
+	if OS.has_feature("android"):
+		apply_android_render_profile()
+
+func apply_android_render_profile() -> void:
+	var atmosphere := get_node("NightAtmosphere") as WorldEnvironment
+	var environment := atmosphere.environment.duplicate() as Environment
+	environment.volumetric_fog_enabled = false
+	environment.ssr_enabled = false
+	environment.ssao_enabled = false
+	environment.ssil_enabled = false
+	environment.sdfgi_enabled = false
+	environment.glow_enabled = false
+	atmosphere.environment = environment
+	# Preserve every light's colour and energy, without costly cube shadow maps.
+	for child in get_node("DistrictLights").get_children():
+		if child is Light3D:
+			child.shadow_enabled = false
+	var moon := get_node("SoftMoonlight") as DirectionalLight3D
+	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	moon.directional_shadow_max_distance = 32.0
+	moon.light_angular_distance = 0.0
+	var viewport := get_viewport()
+	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	viewport.scaling_3d_scale = 0.5
+	print("Android safe Forward+ profile: ", RenderingServer.get_current_rendering_method(),
+		" / ", RenderingServer.get_video_adapter_name(), " / ",
+		RenderingServer.get_video_adapter_api_version())
+
 func _ready() -> void:
 	apply_wet_materials($Sector07Geometry)
 	create_collision()
