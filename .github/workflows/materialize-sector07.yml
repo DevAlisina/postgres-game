@@ -1,0 +1,25 @@
+name: Materialize Sector 07 assets
+on:
+  push:
+    branches: [sector07-asset-import-01772ca]
+permissions:
+  contents: write
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate all original modular GLBs
+        run: |
+          npm install --no-save --no-package-lock @napi-rs/canvas@0.1.100
+          node tools/sector07/generate.cjs
+          test "$(find game/sector07 -name '*.glb' | wc -l)" = 132
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add game/sector07
+          git commit -m 'Materialize Sector 07 district and all 131 modular assets'
+          git push origin HEAD:refs/heads/sector07-asset-import-01772ca

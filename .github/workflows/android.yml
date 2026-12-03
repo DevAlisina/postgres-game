@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - '**'
+      - '!sector07-asset-import-01772ca'
   workflow_dispatch:
 
 permissions:
@@ -90,6 +91,7 @@ jobs:
       - name: Export and verify installable APK
         run: |
           godot --headless --path . --editor --import
+          timeout 90s godot --headless --path . --script tools/sector07/smoke.gd
           godot --headless --path . --quit-after 10 2>&1 | tee "$RUNNER_TEMP/godot-smoke.log"
           if grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script' "$RUNNER_TEMP/godot-smoke.log"; then
             exit 1
@@ -106,7 +108,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
           "$tools/apksigner" verify --verbose build/postgres-game.apk
           manifest="$("$tools/aapt" dump badging build/postgres-game.apk)"
-          grep -Fx "sdkVersion:'23'" <<< "$manifest"
+          grep -Fx "sdkVersion:'28'" <<< "$manifest"
           grep -Fx "targetSdkVersion:'34'" <<< "$manifest"
 
       - name: Publish GitHub prerelease
@@ -115,4 +117,4 @@ jobs:
         run: |
           gh release create "android-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" build/postgres-game.apk \
             --target "$GITHUB_SHA" --prerelease --title "Android preview ${GITHUB_RUN_NUMBER}" \
-            --notes "Debug-signed APK for Android 6+. Uninstall a previous CI build before updating. Source commit: $GITHUB_SHA"
+            --notes "Debug-signed APK for Android 9+ (Vulkan). Uninstall a previous CI build before updating. Source commit: $GITHUB_SHA"

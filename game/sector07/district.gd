@@ -1,0 +1,113 @@
+extends Node3D
+
+const Player = preload("res://game/player.gd")
+const HUD = preload("res://game/hud.gd")
+const WetSurface = preload("res://game/sector07/wet_surface.gdshader")
+const LAYOUT = preload("res://game/sector07/layout.tres")
+
+var player := Player.new()
+var wet_materials: Dictionary = {}
+
+func _ready() -> void:
+	apply_wet_materials($Sector07Geometry)
+	create_collision()
+	player.position = LAYOUT.spawn
+	player.rotation.y = 0.025
+	add_child(player)
+	var canvas := CanvasLayer.new()
+	add_child(canvas)
+	var hud := HUD.new()
+	hud.player = player
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.add_child(hud)
+	if DisplayServer.get_name() != "headless":
+		var ambience := AudioStreamPlayer.new()
+		ambience.stream = preload("res://game/audio/hum.wav")
+		ambience.volume_db = -25
+		ambience.autoplay = true
+		ambience.finished.connect(ambience.play)
+		add_child(ambience)
+
+func apply_wet_materials(node: Node) -> void:
+	if node is MeshInstance3D:
+		var instance := node as MeshInstance3D
+		for index in range(instance.mesh.get_surface_count()):
+			var original := instance.mesh.surface_get_material(index) as StandardMaterial3D
+			if original == null:
+				continue
+			var material_name := original.resource_name.to_lower()
+			if not ("asphalt_wet" in material_name or "paving_wet" in material_name):
+				continue
+			if not wet_materials.has(material_name):
+				var material := ShaderMaterial.new()
+				material.resource_name = material_name
+				material.shader = WetSurface
+				material.set_shader_parameter("albedo_texture", original.albedo_texture)
+				material.set_shader_parameter("normal_texture", original.normal_texture)
+				wet_materials[material_name] = material
+			instance.set_surface_override_material(index, wet_materials[material_name])
+	for child in node.get_children():
+		apply_wet_materials(child)
+
+func add_box_collision(parent: Node3D, label: String, center: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.name = label
+	body.position = center
+	var shape := BoxShape3D.new()
+	shape.size = size
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	body.add_child(collision)
+	parent.add_child(body)
+
+func ground_height(x: float, z: float) -> float:
+	# Smooth collision transition from road to sidewalk; prevent a 12cm curb
+	# from stopping the existing first-person controller.
+	var distance_to_road := minf(absf(x) - 4.0, absf(z) - 3.0)
+	distance_to_road = minf(distance_to_road, absf(absf(x) - 15.0) - 2.0)
+	return lerpf(0.01, 0.12, smoothstep(-0.22, 0.22, distance_to_road))
+
+func create_collision() -> void:
+	var collision_root := Node3D.new()
+	collision_root.name = "DistrictCollisions"
+	add_child(collision_root)
+	var asphalt_faces := PackedVector3Array()
+	var paving_faces := PackedVector3Array()
+	for x in range(-25, 25):
+		for z in range(-25, 25):
+			var a := Vector3(x, ground_height(x, z), z)
+			var b := Vector3(x + 1, ground_height(x + 1, z), z)
+			var c := Vector3(x + 1, ground_height(x + 1, z + 1), z + 1)
+			var d := Vector3(x, ground_height(x, z + 1), z + 1)
+			if ground_height(x + 0.5, z + 0.5) < 0.07:
+				asphalt_faces.append_array(PackedVector3Array([a, b, c, a, c, d]))
+			else:
+				paving_faces.append_array(PackedVector3Array([a, b, c, a, c, d]))
+	for surface in ["asphalt", "concrete"]:
+		var body := StaticBody3D.new()
+		body.name = "Walkable_" + surface
+		body.set_meta("surface_sound", surface)
+		var collision := CollisionShape3D.new()
+		var shape := ConcavePolygonShape3D.new()
+		shape.backface_collision = true
+		shape.set_faces(asphalt_faces if surface == "asphalt" else paving_faces)
+		collision.shape = shape
+		body.add_child(collision)
+		collision_root.add_child(body)
+	for i in range(LAYOUT.blocks.size()):
+		var block: PackedFloat32Array = LAYOUT.blocks[i]
+		var height: float = block[4] * 2.85
+		add_box_collision(collision_root, "Building_%02d" % i,
+			Vector3(block[0], height * 0.5, block[1]), Vector3(block[2], height, block[3]))
+	# The final four AABBs from the web layout are the market, power yard and vehicles.
+	for i in range(LAYOUT.blocks.size(), LAYOUT.solids.size()):
+		var solid: PackedFloat32Array = LAYOUT.solids[i]
+		var height := 3.5 if i < LAYOUT.blocks.size() + 2 else 1.8
+		add_box_collision(collision_root, "Obstacle_%02d" % i,
+			Vector3((solid[0] + solid[1]) * 0.5, height * 0.5, (solid[2] + solid[3]) * 0.5),
+			Vector3(solid[1] - solid[0], height, solid[3] - solid[2]))
+	# Prevent walking beyond the 50 m footprint or through the closed terminal.
+	for side in [-1.0, 1.0]:
+		add_box_collision(collision_root, "BoundaryX", Vector3(side * 25, 2, 0), Vector3(0.3, 4, 50))
+		add_box_collision(collision_root, "BoundaryZ", Vector3(0, 2, side * 25), Vector3(50, 4, 0.3))
+	add_box_collision(collision_root, "TerminalGate", Vector3(0, 2.4, -24.8), Vector3(6.6, 4.8, 0.24))

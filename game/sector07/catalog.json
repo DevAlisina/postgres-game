@@ -1,0 +1,1312 @@
+[
+  {
+    "name": "01 · Paneled plaster wall",
+    "category": "Architecture",
+    "dimensions": [
+      2.54,
+      3,
+      0.43
+    ],
+    "path": "res://game/sector07/modules/architecture/01_paneled_plaster_wall.glb"
+  },
+  {
+    "name": "02 · Weathered brick wall",
+    "category": "Architecture",
+    "dimensions": [
+      2.54,
+      3,
+      0.44
+    ],
+    "path": "res://game/sector07/modules/architecture/02_weathered_brick_wall.glb"
+  },
+  {
+    "name": "03 · Arched window bay",
+    "category": "Architecture",
+    "dimensions": [
+      2.54,
+      3,
+      0.64
+    ],
+    "path": "res://game/sector07/modules/architecture/03_arched_window_bay.glb"
+  },
+  {
+    "name": "04 · Recessed entrance wall",
+    "category": "Architecture",
+    "dimensions": [
+      2.54,
+      3.1,
+      0.55
+    ],
+    "path": "res://game/sector07/modules/architecture/04_recessed_entrance_wall.glb"
+  },
+  {
+    "name": "05 · Corner bay",
+    "category": "Architecture",
+    "dimensions": [
+      1.54,
+      3,
+      1.5
+    ],
+    "path": "res://game/sector07/modules/architecture/05_corner_bay.glb"
+  },
+  {
+    "name": "06 · Curved masonry facade",
+    "category": "Architecture",
+    "dimensions": [
+      2.52,
+      3,
+      0.75
+    ],
+    "path": "res://game/sector07/modules/architecture/06_curved_masonry_facade.glb"
+  },
+  {
+    "name": "07 · Fluted concrete pillar",
+    "category": "Architecture",
+    "dimensions": [
+      0.66,
+      3,
+      0.66
+    ],
+    "path": "res://game/sector07/modules/architecture/07_fluted_concrete_pillar.glb"
+  },
+  {
+    "name": "08 · Riveted steel column",
+    "category": "Architecture",
+    "dimensions": [
+      0.56,
+      3.05,
+      0.56
+    ],
+    "path": "res://game/sector07/modules/architecture/08_riveted_steel_column.glb"
+  },
+  {
+    "name": "09 · Flat roof and coping",
+    "category": "Architecture",
+    "dimensions": [
+      2.5,
+      0.48,
+      2.5
+    ],
+    "path": "res://game/sector07/modules/architecture/09_flat_roof_and_coping.glb"
+  },
+  {
+    "name": "10 · Corrugated pitched roof",
+    "category": "Architecture",
+    "dimensions": [
+      2.61,
+      1.03,
+      2.6
+    ],
+    "path": "res://game/sector07/modules/architecture/10_corrugated_pitched_roof.glb"
+  },
+  {
+    "name": "11 · Rooftop parapet",
+    "category": "Architecture",
+    "dimensions": [
+      2.56,
+      0.97,
+      0.4
+    ],
+    "path": "res://game/sector07/modules/architecture/11_rooftop_parapet.glb"
+  },
+  {
+    "name": "12 · Floor slab / cornice",
+    "category": "Architecture",
+    "dimensions": [
+      2.6,
+      0.36,
+      2.76
+    ],
+    "path": "res://game/sector07/modules/architecture/12_floor_slab_cornice.glb"
+  },
+  {
+    "name": "13 · Iron apartment balcony",
+    "category": "Architecture",
+    "dimensions": [
+      2.4,
+      1.16,
+      1.05
+    ],
+    "path": "res://game/sector07/modules/architecture/13_iron_apartment_balcony.glb"
+  },
+  {
+    "name": "14 · Terrace deck",
+    "category": "Architecture",
+    "dimensions": [
+      2.5,
+      1.15,
+      2.5
+    ],
+    "path": "res://game/sector07/modules/architecture/14_terrace_deck.glb"
+  },
+  {
+    "name": "15 · Exterior stair flight",
+    "category": "Architecture",
+    "dimensions": [
+      1.32,
+      3.11,
+      2.54
+    ],
+    "path": "res://game/sector07/modules/architecture/15_exterior_stair_flight.glb"
+  },
+  {
+    "name": "16 · Cantilevered shop awning",
+    "category": "Architecture",
+    "dimensions": [
+      2.55,
+      0.77,
+      1.17
+    ],
+    "path": "res://game/sector07/modules/architecture/16_cantilevered_shop_awning.glb"
+  },
+  {
+    "name": "17 · Elevated enclosed bridge",
+    "category": "Architecture",
+    "dimensions": [
+      3.6,
+      2.29,
+      1.62
+    ],
+    "path": "res://game/sector07/modules/architecture/17_elevated_enclosed_bridge.glb"
+  },
+  {
+    "name": "18 · Residential panel door",
+    "category": "Doors and windows",
+    "dimensions": [
+      1.26,
+      2.34,
+      0.52
+    ],
+    "path": "res://game/sector07/modules/doors_and_windows/18_residential_panel_door.glb"
+  },
+  {
+    "name": "19 · Industrial bulkhead door",
+    "category": "Doors and windows",
+    "dimensions": [
+      1.56,
+      2.47,
+      0.52
+    ],
+    "path": "res://game/sector07/modules/doors_and_windows/19_industrial_bulkhead_door.glb"
+  },
+  {
+    "name": "20 · Glazed storefront door",
+    "category": "Doors and windows",
+    "dimensions": [
+      1.56,
+      2.47,
+      0.52
+    ],
+    "path": "res://game/sector07/modules/doors_and_windows/20_glazed_storefront_door.glb"
+  },
+  {
+    "name": "21 · Roller shutter",
+    "category": "Doors and windows",
+    "dimensions": [
+      2.6,
+      2.71,
+      0.41
+    ],
+    "path": "res://game/sector07/modules/doors_and_windows/21_roller_shutter.glb"
+  },
+  {
+    "name": "22 · Small apartment window",
+    "category": "Doors and windows",
+    "dimensions": [
+      1,
+      0.94,
+      0.46
+    ],
+    "path": "res://game/sector07/modules/doors_and_windows/22_small_apartment_window.glb"
+  },
+  {
+    "name": "23 · Tall arched window",
+    "category": "Doors and windows",
+    "dimensions": [
+      1.4,
+      1.88,
+      0.46
+    ],
+    "path": "res://game/sector07/modules/doors_and_windows/23_tall_arched_window.glb"
+  },
+  {
+    "name": "24 · Panoramic shop window",
+    "category": "Doors and windows",
+    "dimensions": [
+      2.52,
+      1.61,
+      0.46
+    ],
+    "path": "res://game/sector07/modules/doors_and_windows/24_panoramic_shop_window.glb"
+  },
+  {
+    "name": "25 · Industrial multi-pane window",
+    "category": "Doors and windows",
+    "dimensions": [
+      1.87,
+      1.6,
+      0.46
+    ],
+    "path": "res://game/sector07/modules/doors_and_windows/25_industrial_multi_pane_window.glb"
+  },
+  {
+    "name": "26 · Decorative window frame",
+    "category": "Doors and windows",
+    "dimensions": [
+      1.48,
+      1.86,
+      0.47
+    ],
+    "path": "res://game/sector07/modules/doors_and_windows/26_decorative_window_frame.glb"
+  },
+  {
+    "name": "27 · Wrought iron safety grille",
+    "category": "Doors and windows",
+    "dimensions": [
+      1.28,
+      1.44,
+      0.1
+    ],
+    "path": "res://game/sector07/modules/doors_and_windows/27_wrought_iron_safety_grille.glb"
+  },
+  {
+    "name": "028 · Straight street",
+    "category": "Street infrastructure",
+    "dimensions": [
+      5.4,
+      0.31,
+      4
+    ],
+    "path": "res://game/sector07/modules/street_infrastructure/028_straight_street.glb"
+  },
+  {
+    "name": "029 · Curved road",
+    "category": "Street infrastructure",
+    "dimensions": [
+      4.9,
+      0.02,
+      4.9
+    ],
+    "path": "res://game/sector07/modules/street_infrastructure/029_curved_road.glb"
+  },
+  {
+    "name": "030 · T-junction",
+    "category": "Street infrastructure",
+    "dimensions": [
+      6,
+      0.37,
+      5.82
+    ],
+    "path": "res://game/sector07/modules/street_infrastructure/030_t_junction.glb"
+  },
+  {
+    "name": "031 · Crossroads",
+    "category": "Street infrastructure",
+    "dimensions": [
+      6,
+      0.32,
+      6
+    ],
+    "path": "res://game/sector07/modules/street_infrastructure/031_crossroads.glb"
+  },
+  {
+    "name": "032 · Cobblestone sidewalk",
+    "category": "Street infrastructure",
+    "dimensions": [
+      2.01,
+      0.38,
+      4
+    ],
+    "path": "res://game/sector07/modules/street_infrastructure/032_cobblestone_sidewalk.glb"
+  },
+  {
+    "name": "033 · Curbstone segment",
+    "category": "Street infrastructure",
+    "dimensions": [
+      0.3,
+      0.3,
+      1.98
+    ],
+    "path": "res://game/sector07/modules/street_infrastructure/033_curbstone_segment.glb"
+  },
+  {
+    "name": "034 · Access ramp",
+    "category": "Street infrastructure",
+    "dimensions": [
+      1.61,
+      0.55,
+      2.05
+    ],
+    "path": "res://game/sector07/modules/street_infrastructure/034_access_ramp.glb"
+  },
+  {
+    "name": "035 · Zebra crossing",
+    "category": "Street infrastructure",
+    "dimensions": [
+      4,
+      0.22,
+      2.5
+    ],
+    "path": "res://game/sector07/modules/street_infrastructure/035_zebra_crossing.glb"
+  },
+  {
+    "name": "036 · Drain channel",
+    "category": "Street infrastructure",
+    "dimensions": [
+      1,
+      0.33,
+      2.5
+    ],
+    "path": "res://game/sector07/modules/street_infrastructure/036_drain_channel.glb"
+  },
+  {
+    "name": "037 · Retaining wall",
+    "category": "Street infrastructure",
+    "dimensions": [
+      3.12,
+      2.19,
+      0.96
+    ],
+    "path": "res://game/sector07/modules/street_infrastructure/037_retaining_wall.glb"
+  },
+  {
+    "name": "038 · Pedestrian footbridge",
+    "category": "Street infrastructure",
+    "dimensions": [
+      4.54,
+      1.48,
+      1.8
+    ],
+    "path": "res://game/sector07/modules/street_infrastructure/038_pedestrian_footbridge.glb"
+  },
+  {
+    "name": "039 · Arched tunnel portal",
+    "category": "Street infrastructure",
+    "dimensions": [
+      4.36,
+      4.24,
+      1.88
+    ],
+    "path": "res://game/sector07/modules/street_infrastructure/039_arched_tunnel_portal.glb"
+  },
+  {
+    "name": "040 · Flanged straight pipe",
+    "category": "Industrial infrastructure",
+    "dimensions": [
+      0.6,
+      1.83,
+      0.6
+    ],
+    "path": "res://game/sector07/modules/industrial_infrastructure/040_flanged_straight_pipe.glb"
+  },
+  {
+    "name": "041 · Ninety-degree elbow",
+    "category": "Industrial infrastructure",
+    "dimensions": [
+      1.41,
+      1.28,
+      0.58
+    ],
+    "path": "res://game/sector07/modules/industrial_infrastructure/041_ninety_degree_elbow.glb"
+  },
+  {
+    "name": "042 · T-pipe manifold",
+    "category": "Industrial infrastructure",
+    "dimensions": [
+      0.96,
+      1.66,
+      0.58
+    ],
+    "path": "res://game/sector07/modules/industrial_infrastructure/042_t_pipe_manifold.glb"
+  },
+  {
+    "name": "043 · Manual shutoff valve",
+    "category": "Industrial infrastructure",
+    "dimensions": [
+      1.2,
+      0.93,
+      0.69
+    ],
+    "path": "res://game/sector07/modules/industrial_infrastructure/043_manual_shutoff_valve.glb"
+  },
+  {
+    "name": "044 · Pressure vessel",
+    "category": "Industrial infrastructure",
+    "dimensions": [
+      1.66,
+      2.74,
+      1.46
+    ],
+    "path": "res://game/sector07/modules/industrial_infrastructure/044_pressure_vessel.glb"
+  },
+  {
+    "name": "045 · Wall ventilation unit",
+    "category": "Industrial infrastructure",
+    "dimensions": [
+      1.2,
+      0.8,
+      0.56
+    ],
+    "path": "res://game/sector07/modules/industrial_infrastructure/045_wall_ventilation_unit.glb"
+  },
+  {
+    "name": "046 · Axial extractor fan",
+    "category": "Industrial infrastructure",
+    "dimensions": [
+      1.2,
+      1.2,
+      0.33
+    ],
+    "path": "res://game/sector07/modules/industrial_infrastructure/046_axial_extractor_fan.glb"
+  },
+  {
+    "name": "047 · Diesel generator",
+    "category": "Industrial infrastructure",
+    "dimensions": [
+      2,
+      1.63,
+      1.18
+    ],
+    "path": "res://game/sector07/modules/industrial_infrastructure/047_diesel_generator.glb"
+  },
+  {
+    "name": "048 · Electrical distribution box",
+    "category": "Industrial infrastructure",
+    "dimensions": [
+      0.68,
+      1.15,
+      0.53
+    ],
+    "path": "res://game/sector07/modules/industrial_infrastructure/048_electrical_distribution_box.glb"
+  },
+  {
+    "name": "049 · Power transformer",
+    "category": "Industrial infrastructure",
+    "dimensions": [
+      1.76,
+      2.2,
+      1.2
+    ],
+    "path": "res://game/sector07/modules/industrial_infrastructure/049_power_transformer.glb"
+  },
+  {
+    "name": "050 · Rooftop antenna",
+    "category": "Industrial infrastructure",
+    "dimensions": [
+      1.52,
+      2.4,
+      0.92
+    ],
+    "path": "res://game/sector07/modules/industrial_infrastructure/050_rooftop_antenna.glb"
+  },
+  {
+    "name": "051 · Suspended power cables",
+    "category": "Industrial infrastructure",
+    "dimensions": [
+      4.15,
+      1.08,
+      0.45
+    ],
+    "path": "res://game/sector07/modules/industrial_infrastructure/051_suspended_power_cables.glb"
+  },
+  {
+    "name": "052 · Lattice communication mast",
+    "category": "Industrial infrastructure",
+    "dimensions": [
+      1.39,
+      4.43,
+      1.39
+    ],
+    "path": "res://game/sector07/modules/industrial_infrastructure/052_lattice_communication_mast.glb"
+  },
+  {
+    "name": "053 · Industrial chimney",
+    "category": "Industrial infrastructure",
+    "dimensions": [
+      0.8,
+      3.05,
+      0.8
+    ],
+    "path": "res://game/sector07/modules/industrial_infrastructure/053_industrial_chimney.glb"
+  },
+  {
+    "name": "054 · Analog control console",
+    "category": "Industrial infrastructure",
+    "dimensions": [
+      1,
+      1.32,
+      0.72
+    ],
+    "path": "res://game/sector07/modules/industrial_infrastructure/054_analog_control_console.glb"
+  },
+  {
+    "name": "055 · Street lamp",
+    "category": "Street furniture",
+    "dimensions": [
+      0.84,
+      3.46,
+      0.45
+    ],
+    "path": "res://game/sector07/modules/street_furniture/055_street_lamp.glb"
+  },
+  {
+    "name": "056 · Wall sconce",
+    "category": "Street furniture",
+    "dimensions": [
+      0.78,
+      0.38,
+      0.61
+    ],
+    "path": "res://game/sector07/modules/street_furniture/056_wall_sconce.glb"
+  },
+  {
+    "name": "057 · Public bench",
+    "category": "Street furniture",
+    "dimensions": [
+      1.9,
+      0.98,
+      0.67
+    ],
+    "path": "res://game/sector07/modules/street_furniture/057_public_bench.glb"
+  },
+  {
+    "name": "058 · Public litter bin",
+    "category": "Street furniture",
+    "dimensions": [
+      0.62,
+      0.82,
+      0.62
+    ],
+    "path": "res://game/sector07/modules/street_furniture/058_public_litter_bin.glb"
+  },
+  {
+    "name": "059 · Waste container",
+    "category": "Street furniture",
+    "dimensions": [
+      1.73,
+      1.4,
+      1.18
+    ],
+    "path": "res://game/sector07/modules/street_furniture/059_waste_container.glb"
+  },
+  {
+    "name": "060 · Steel street railing",
+    "category": "Street furniture",
+    "dimensions": [
+      2.62,
+      1.08,
+      0.27
+    ],
+    "path": "res://game/sector07/modules/street_furniture/060_steel_street_railing.glb"
+  },
+  {
+    "name": "061 · Retractable bollard",
+    "category": "Street furniture",
+    "dimensions": [
+      0.35,
+      0.86,
+      0.35
+    ],
+    "path": "res://game/sector07/modules/street_furniture/061_retractable_bollard.glb"
+  },
+  {
+    "name": "062 · Transit shelter",
+    "category": "Street furniture",
+    "dimensions": [
+      2.75,
+      2.67,
+      1.42
+    ],
+    "path": "res://game/sector07/modules/street_furniture/062_transit_shelter.glb"
+  },
+  {
+    "name": "063 · Analog telephone booth",
+    "category": "Street furniture",
+    "dimensions": [
+      1.08,
+      2.37,
+      1.08
+    ],
+    "path": "res://game/sector07/modules/street_furniture/063_analog_telephone_booth.glb"
+  },
+  {
+    "name": "064 · Retro vending machine",
+    "category": "Street furniture",
+    "dimensions": [
+      0.9,
+      1.84,
+      0.85
+    ],
+    "path": "res://game/sector07/modules/street_furniture/064_retro_vending_machine.glb"
+  },
+  {
+    "name": "065 · Newsstand kiosk",
+    "category": "Street furniture",
+    "dimensions": [
+      2.3,
+      2.52,
+      1.88
+    ],
+    "path": "res://game/sector07/modules/street_furniture/065_newsstand_kiosk.glb"
+  },
+  {
+    "name": "066 · City planter",
+    "category": "Street furniture",
+    "dimensions": [
+      1.1,
+      1.07,
+      1.1
+    ],
+    "path": "res://game/sector07/modules/street_furniture/066_city_planter.glb"
+  },
+  {
+    "name": "067 · Postal mailbox",
+    "category": "Street furniture",
+    "dimensions": [
+      0.61,
+      1.32,
+      0.59
+    ],
+    "path": "res://game/sector07/modules/street_furniture/067_postal_mailbox.glb"
+  },
+  {
+    "name": "068 · Shop fascia",
+    "category": "Signs and wayfinding",
+    "dimensions": [
+      2.35,
+      0.69,
+      0.28
+    ],
+    "path": "res://game/sector07/modules/signs_and_wayfinding/068_shop_fascia.glb"
+  },
+  {
+    "name": "069 · Vertical illuminated sign",
+    "category": "Signs and wayfinding",
+    "dimensions": [
+      0.59,
+      2.24,
+      0.64
+    ],
+    "path": "res://game/sector07/modules/signs_and_wayfinding/069_vertical_illuminated_sign.glb"
+  },
+  {
+    "name": "070 · Analog electronic display",
+    "category": "Signs and wayfinding",
+    "dimensions": [
+      1.73,
+      0.9,
+      0.31
+    ],
+    "path": "res://game/sector07/modules/signs_and_wayfinding/070_analog_electronic_display.glb"
+  },
+  {
+    "name": "071 · Street name plate",
+    "category": "Signs and wayfinding",
+    "dimensions": [
+      1.49,
+      2.4,
+      0.25
+    ],
+    "path": "res://game/sector07/modules/signs_and_wayfinding/071_street_name_plate.glb"
+  },
+  {
+    "name": "072 · Wayfinding post",
+    "category": "Signs and wayfinding",
+    "dimensions": [
+      1.31,
+      2.55,
+      0.17
+    ],
+    "path": "res://game/sector07/modules/signs_and_wayfinding/072_wayfinding_post.glb"
+  },
+  {
+    "name": "073 · Traffic signal",
+    "category": "Signs and wayfinding",
+    "dimensions": [
+      0.4,
+      3.47,
+      0.55
+    ],
+    "path": "res://game/sector07/modules/signs_and_wayfinding/073_traffic_signal.glb"
+  },
+  {
+    "name": "074 · Road warning sign",
+    "category": "Signs and wayfinding",
+    "dimensions": [
+      0.81,
+      2.15,
+      0.25
+    ],
+    "path": "res://game/sector07/modules/signs_and_wayfinding/074_road_warning_sign.glb"
+  },
+  {
+    "name": "075 · Industrial hazard placard",
+    "category": "Signs and wayfinding",
+    "dimensions": [
+      0.91,
+      0.66,
+      0.25
+    ],
+    "path": "res://game/sector07/modules/signs_and_wayfinding/075_industrial_hazard_placard.glb"
+  },
+  {
+    "name": "076 · Building number plaque",
+    "category": "Signs and wayfinding",
+    "dimensions": [
+      0.49,
+      0.41,
+      0.25
+    ],
+    "path": "res://game/sector07/modules/signs_and_wayfinding/076_building_number_plaque.glb"
+  },
+  {
+    "name": "077 · Weathered street poster",
+    "category": "Signs and wayfinding",
+    "dimensions": [
+      0.78,
+      1.08,
+      0.1
+    ],
+    "path": "res://game/sector07/modules/signs_and_wayfinding/077_weathered_street_poster.glb"
+  },
+  {
+    "name": "078 · Small urban tree",
+    "category": "Vegetation",
+    "dimensions": [
+      2.69,
+      3.53,
+      2.58
+    ],
+    "path": "res://game/sector07/modules/vegetation/078_small_urban_tree.glb"
+  },
+  {
+    "name": "079 · Mature shade tree",
+    "category": "Vegetation",
+    "dimensions": [
+      5.01,
+      5.76,
+      4.38
+    ],
+    "path": "res://game/sector07/modules/vegetation/079_mature_shade_tree.glb"
+  },
+  {
+    "name": "080 · Dry tree",
+    "category": "Vegetation",
+    "dimensions": [
+      3.08,
+      3.91,
+      2.42
+    ],
+    "path": "res://game/sector07/modules/vegetation/080_dry_tree.glb"
+  },
+  {
+    "name": "081 · Dense shrub",
+    "category": "Vegetation",
+    "dimensions": [
+      1.38,
+      0.97,
+      1.33
+    ],
+    "path": "res://game/sector07/modules/vegetation/081_dense_shrub.glb"
+  },
+  {
+    "name": "082 · Grass patch",
+    "category": "Vegetation",
+    "dimensions": [
+      1.09,
+      0.44,
+      1.15
+    ],
+    "path": "res://game/sector07/modules/vegetation/082_grass_patch.glb"
+  },
+  {
+    "name": "083 · Climbing ivy",
+    "category": "Vegetation",
+    "dimensions": [
+      1.4,
+      2.4,
+      0.14
+    ],
+    "path": "res://game/sector07/modules/vegetation/083_climbing_ivy.glb"
+  },
+  {
+    "name": "084 · Potted plant",
+    "category": "Vegetation",
+    "dimensions": [
+      0.79,
+      1.41,
+      0.75
+    ],
+    "path": "res://game/sector07/modules/vegetation/084_potted_plant.glb"
+  },
+  {
+    "name": "085 · Urban garden bed",
+    "category": "Vegetation",
+    "dimensions": [
+      2.57,
+      0.86,
+      1.5
+    ],
+    "path": "res://game/sector07/modules/vegetation/085_urban_garden_bed.glb"
+  },
+  {
+    "name": "086 · Wood shipping crate",
+    "category": "Small environment props",
+    "dimensions": [
+      1,
+      0.75,
+      0.92
+    ],
+    "path": "res://game/sector07/modules/small_environment_props/086_wood_shipping_crate.glb"
+  },
+  {
+    "name": "087 · Metal cargo crate",
+    "category": "Small environment props",
+    "dimensions": [
+      1.15,
+      0.7,
+      0.98
+    ],
+    "path": "res://game/sector07/modules/small_environment_props/087_metal_cargo_crate.glb"
+  },
+  {
+    "name": "088 · Steel oil drum",
+    "category": "Small environment props",
+    "dimensions": [
+      0.68,
+      0.92,
+      0.71
+    ],
+    "path": "res://game/sector07/modules/small_environment_props/088_steel_oil_drum.glb"
+  },
+  {
+    "name": "089 · Wood pallet",
+    "category": "Small environment props",
+    "dimensions": [
+      1.2,
+      0.19,
+      0.87
+    ],
+    "path": "res://game/sector07/modules/small_environment_props/089_wood_pallet.glb"
+  },
+  {
+    "name": "090 · Metal cafe chair",
+    "category": "Small environment props",
+    "dimensions": [
+      0.53,
+      0.9,
+      0.53
+    ],
+    "path": "res://game/sector07/modules/small_environment_props/090_metal_cafe_chair.glb"
+  },
+  {
+    "name": "091 · Workshop table",
+    "category": "Small environment props",
+    "dimensions": [
+      1.4,
+      0.95,
+      0.84
+    ],
+    "path": "res://game/sector07/modules/small_environment_props/091_workshop_table.glb"
+  },
+  {
+    "name": "092 · Maintenance ladder",
+    "category": "Small environment props",
+    "dimensions": [
+      0.59,
+      3,
+      0.29
+    ],
+    "path": "res://game/sector07/modules/small_environment_props/092_maintenance_ladder.glb"
+  },
+  {
+    "name": "093 · Cardboard carton",
+    "category": "Small environment props",
+    "dimensions": [
+      0.7,
+      0.61,
+      0.59
+    ],
+    "path": "res://game/sector07/modules/small_environment_props/093_cardboard_carton.glb"
+  },
+  {
+    "name": "094 · Wire basket",
+    "category": "Small environment props",
+    "dimensions": [
+      0.76,
+      0.51,
+      0.56
+    ],
+    "path": "res://game/sector07/modules/small_environment_props/094_wire_basket.glb"
+  },
+  {
+    "name": "095 · Hand cart",
+    "category": "Small environment props",
+    "dimensions": [
+      0.98,
+      1.3,
+      1.22
+    ],
+    "path": "res://game/sector07/modules/small_environment_props/095_hand_cart.glb"
+  },
+  {
+    "name": "096 · Workshop tool chest",
+    "category": "Small environment props",
+    "dimensions": [
+      0.82,
+      0.73,
+      0.56
+    ],
+    "path": "res://game/sector07/modules/small_environment_props/096_workshop_tool_chest.glb"
+  },
+  {
+    "name": "097 · Traffic cone",
+    "category": "Small environment props",
+    "dimensions": [
+      0.45,
+      0.73,
+      0.45
+    ],
+    "path": "res://game/sector07/modules/small_environment_props/097_traffic_cone.glb"
+  },
+  {
+    "name": "098 · Retro city coupe",
+    "category": "Vehicles",
+    "dimensions": [
+      2,
+      2.04,
+      3.95
+    ],
+    "path": "res://game/sector07/modules/vehicles/098_retro_city_coupe.glb"
+  },
+  {
+    "name": "099 · Maintenance utility car",
+    "category": "Vehicles",
+    "dimensions": [
+      2.1,
+      2.33,
+      4.05
+    ],
+    "path": "res://game/sector07/modules/vehicles/099_maintenance_utility_car.glb"
+  },
+  {
+    "name": "100 · Delivery van",
+    "category": "Vehicles",
+    "dimensions": [
+      2.19,
+      2.42,
+      4.55
+    ],
+    "path": "res://game/sector07/modules/vehicles/100_delivery_van.glb"
+  },
+  {
+    "name": "101 · Compact cargo truck",
+    "category": "Vehicles",
+    "dimensions": [
+      2.47,
+      2.59,
+      5.24
+    ],
+    "path": "res://game/sector07/modules/vehicles/101_compact_cargo_truck.glb"
+  },
+  {
+    "name": "102 · City transit bus",
+    "category": "Vehicles",
+    "dimensions": [
+      2.81,
+      3.16,
+      7.22
+    ],
+    "path": "res://game/sector07/modules/vehicles/102_city_transit_bus.glb"
+  },
+  {
+    "name": "103 · Retro motorcycle",
+    "category": "Vehicles",
+    "dimensions": [
+      0.61,
+      1.26,
+      2.2
+    ],
+    "path": "res://game/sector07/modules/vehicles/103_retro_motorcycle.glb"
+  },
+  {
+    "name": "104 · City bicycle",
+    "category": "Vehicles",
+    "dimensions": [
+      0.6,
+      1.26,
+      2.12
+    ],
+    "path": "res://game/sector07/modules/vehicles/104_city_bicycle.glb"
+  },
+  {
+    "name": "105 · Electric street tram",
+    "category": "Vehicles",
+    "dimensions": [
+      2.72,
+      3.93,
+      7.42
+    ],
+    "path": "res://game/sector07/modules/vehicles/105_electric_street_tram.glb"
+  },
+  {
+    "name": "106 · Underground metro entrance",
+    "category": "Landmarks and structures",
+    "dimensions": [
+      5.4,
+      2.99,
+      5.2
+    ],
+    "path": "res://game/sector07/modules/landmarks_and_structures/106_underground_metro_entrance.glb"
+  },
+  {
+    "name": "107 · Commercial corner building",
+    "category": "Landmarks and structures",
+    "dimensions": [
+      6.5,
+      13.01,
+      6.37
+    ],
+    "path": "res://game/sector07/modules/landmarks_and_structures/107_commercial_corner_building.glb"
+  },
+  {
+    "name": "108 · Communications tower",
+    "category": "Landmarks and structures",
+    "dimensions": [
+      3.8,
+      13.16,
+      3.8
+    ],
+    "path": "res://game/sector07/modules/landmarks_and_structures/108_communications_tower.glb"
+  },
+  {
+    "name": "109 · Compact manufacturing plant",
+    "category": "Landmarks and structures",
+    "dimensions": [
+      7.88,
+      6.85,
+      7.09
+    ],
+    "path": "res://game/sector07/modules/landmarks_and_structures/109_compact_manufacturing_plant.glb"
+  },
+  {
+    "name": "110 · District power station",
+    "category": "Landmarks and structures",
+    "dimensions": [
+      7,
+      5.94,
+      6
+    ],
+    "path": "res://game/sector07/modules/landmarks_and_structures/110_district_power_station.glb"
+  },
+  {
+    "name": "111 · Residential tower",
+    "category": "Landmarks and structures",
+    "dimensions": [
+      5.44,
+      19.45,
+      5.87
+    ],
+    "path": "res://game/sector07/modules/landmarks_and_structures/111_residential_tower.glb"
+  },
+  {
+    "name": "112 · Multi-storey parking structure",
+    "category": "Landmarks and structures",
+    "dimensions": [
+      7,
+      11.2,
+      5.65
+    ],
+    "path": "res://game/sector07/modules/landmarks_and_structures/112_multi_storey_parking_structure.glb"
+  },
+  {
+    "name": "113 · Covered market hall",
+    "category": "Landmarks and structures",
+    "dimensions": [
+      8.27,
+      4.93,
+      5.98
+    ],
+    "path": "res://game/sector07/modules/landmarks_and_structures/113_covered_market_hall.glb"
+  },
+  {
+    "name": "114 · Central urban plaza",
+    "category": "Landmarks and structures",
+    "dimensions": [
+      10,
+      1.35,
+      10
+    ],
+    "path": "res://game/sector07/modules/landmarks_and_structures/114_central_urban_plaza.glb"
+  },
+  {
+    "name": "115 · Elevated water tower",
+    "category": "Landmarks and structures",
+    "dimensions": [
+      3.56,
+      9.07,
+      3.56
+    ],
+    "path": "res://game/sector07/modules/landmarks_and_structures/115_elevated_water_tower.glb"
+  },
+  {
+    "name": "116 · Brick",
+    "category": "Materials and textures",
+    "dimensions": [
+      1.95,
+      1.86,
+      0.8
+    ],
+    "path": "res://game/sector07/materials/116_brick.glb"
+  },
+  {
+    "name": "117 · Concrete",
+    "category": "Materials and textures",
+    "dimensions": [
+      1.95,
+      1.86,
+      0.8
+    ],
+    "path": "res://game/sector07/materials/117_concrete.glb"
+  },
+  {
+    "name": "118 · Painted plaster",
+    "category": "Materials and textures",
+    "dimensions": [
+      1.95,
+      1.86,
+      0.8
+    ],
+    "path": "res://game/sector07/materials/118_painted_plaster.glb"
+  },
+  {
+    "name": "119 · Painted metal",
+    "category": "Materials and textures",
+    "dimensions": [
+      1.95,
+      1.86,
+      0.8
+    ],
+    "path": "res://game/sector07/materials/119_painted_metal.glb"
+  },
+  {
+    "name": "120 · Rusty metal",
+    "category": "Materials and textures",
+    "dimensions": [
+      1.95,
+      1.86,
+      0.8
+    ],
+    "path": "res://game/sector07/materials/120_rusty_metal.glb"
+  },
+  {
+    "name": "121 · Corrugated metal",
+    "category": "Materials and textures",
+    "dimensions": [
+      1.95,
+      1.86,
+      0.8
+    ],
+    "path": "res://game/sector07/materials/121_corrugated_metal.glb"
+  },
+  {
+    "name": "122 · Copper / brass",
+    "category": "Materials and textures",
+    "dimensions": [
+      1.95,
+      1.86,
+      0.8
+    ],
+    "path": "res://game/sector07/materials/122_copper_brass.glb"
+  },
+  {
+    "name": "123 · Glass",
+    "category": "Materials and textures",
+    "dimensions": [
+      1.95,
+      1.86,
+      0.8
+    ],
+    "path": "res://game/sector07/materials/123_glass.glb"
+  },
+  {
+    "name": "124 · Asphalt",
+    "category": "Materials and textures",
+    "dimensions": [
+      1.95,
+      1.86,
+      0.8
+    ],
+    "path": "res://game/sector07/materials/124_asphalt.glb"
+  },
+  {
+    "name": "125 · Paving stone",
+    "category": "Materials and textures",
+    "dimensions": [
+      1.95,
+      1.86,
+      0.8
+    ],
+    "path": "res://game/sector07/materials/125_paving_stone.glb"
+  },
+  {
+    "name": "126 · Ceramic tile",
+    "category": "Materials and textures",
+    "dimensions": [
+      1.95,
+      1.86,
+      0.8
+    ],
+    "path": "res://game/sector07/materials/126_ceramic_tile.glb"
+  },
+  {
+    "name": "127 · Wood",
+    "category": "Materials and textures",
+    "dimensions": [
+      1.95,
+      1.86,
+      0.8
+    ],
+    "path": "res://game/sector07/materials/127_wood.glb"
+  },
+  {
+    "name": "128 · Soil",
+    "category": "Materials and textures",
+    "dimensions": [
+      1.95,
+      1.86,
+      0.8
+    ],
+    "path": "res://game/sector07/materials/128_soil.glb"
+  },
+  {
+    "name": "129 · Foliage",
+    "category": "Materials and textures",
+    "dimensions": [
+      1.95,
+      1.86,
+      0.8
+    ],
+    "path": "res://game/sector07/materials/129_foliage.glb"
+  },
+  {
+    "name": "130 · Emissive surface",
+    "category": "Materials and textures",
+    "dimensions": [
+      1.95,
+      1.86,
+      0.8
+    ],
+    "path": "res://game/sector07/materials/130_emissive_surface.glb"
+  },
+  {
+    "name": "131 · Weathering and decals",
+    "category": "Materials and textures",
+    "dimensions": [
+      1.95,
+      1.86,
+      0.8
+    ],
+    "path": "res://game/sector07/materials/131_weathering_and_decals.glb"
+  }
+]
