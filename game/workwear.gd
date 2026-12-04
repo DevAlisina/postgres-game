@@ -1,8 +1,13 @@
 extends Node3D
 
-var thighs: Array[Node3D] = []
-var shins: Array[Node3D] = []
-var arms: Array[Node3D] = []
+# Genuine Godot skeleton; rigid visual pieces follow it through bone attachments.
+var skeleton := Skeleton3D.new()
+var thighs: Array[int] = []
+var shins: Array[int] = []
+var upper_arms: Array[int] = []
+var forearms: Array[int] = []
+var arms: Array[BoneAttachment3D] = []
+var arm_children: Array[Array] = []
 var reach_pivot := Node3D.new()
 var reach_weight := 0.0
 var reach_time := 0.0
@@ -16,26 +21,49 @@ var rubber := finish("#19191a", null)
 var glove := finish("#c7ae8c", preload("res://game/art/leather.jpg"))
 
 func _ready() -> void:
-	rounded(self, Vector3(0, 1.16, 0.12), Vector3(0.44, 0.50, 0.25), jacket)
-	rounded(self, Vector3(0, 0.93, 0.11), Vector3(0.41, 0.26, 0.24), trousers)
-	cube(self, Vector3(0, 0.98, -0.02), Vector3(0.40, 0.047, 0.02), boot)
+	skeleton.name = "Skeleton3D"
+	add_child(skeleton)
+	var root := bone("root", -1, Vector3.ZERO)
+	var pelvis := bone("pelvis", root, Vector3(0, 0.93, 0.11))
+	var spine := bone("spine", pelvis, Vector3(0, 0.23, 0.01))
+	var pelvis_visual := attachment(pelvis)
+	var spine_visual := attachment(spine)
+	rounded(spine_visual, Vector3.ZERO, Vector3(0.44, 0.50, 0.25), jacket)
+	rounded(pelvis_visual, Vector3.ZERO, Vector3(0.41, 0.26, 0.24), trousers)
+	cube(pelvis_visual, Vector3(0, 0.05, -0.13), Vector3(0.40, 0.047, 0.02), boot)
 	for side in [-1.0, 1.0]:
-		var hip := pivot(self, Vector3(side * 0.118, 0.91, 0.08))
+		var suffix := "_L" if side < 0.0 else "_R"
+		var hip := bone("thigh" + suffix, pelvis, Vector3(side * 0.118, -0.02, -0.03))
 		thighs.append(hip)
-		rounded(hip, Vector3(0, -0.20, 0), Vector3(0.185, 0.46, 0.205), trousers)
-		var knee := pivot(hip, Vector3(0, -0.39, 0))
+		var hip_visual := attachment(hip)
+		rounded(hip_visual, Vector3(0, -0.20, 0), Vector3(0.185, 0.46, 0.205), trousers)
+		var knee := bone("shin" + suffix, hip, Vector3(0, -0.39, 0))
 		shins.append(knee)
-		rounded(knee, Vector3(0, -0.17, 0.015), Vector3(0.153, 0.38, 0.165), trousers)
-		rounded(knee, Vector3(0, -0.075, -0.065), Vector3(0.138, 0.13, 0.045), jacket)
-		rounded(knee, Vector3(0, -0.401, -0.065), Vector3(0.163, 0.20, 0.26), boot)
-		cube(knee, Vector3(0, -0.49, -0.081), Vector3(0.163, 0.043, 0.25), rubber)
+		var knee_visual := attachment(knee)
+		rounded(knee_visual, Vector3(0, -0.17, 0.015), Vector3(0.153, 0.38, 0.165), trousers)
+		rounded(knee_visual, Vector3(0, -0.075, -0.065), Vector3(0.138, 0.13, 0.045), jacket)
+		var foot := bone("foot" + suffix, knee, Vector3(0, -0.401, -0.065))
+		var foot_visual := attachment(foot)
+		rounded(foot_visual, Vector3.ZERO, Vector3(0.163, 0.20, 0.26), boot)
+		cube(foot_visual, Vector3(0, -0.089, -0.016), Vector3(0.163, 0.043, 0.25), rubber)
 		for i in range(3):
-			cube(knee, Vector3(0, -0.333, -0.105 - 0.022 * i),
+			cube(foot_visual, Vector3(0, 0.068, -0.040 - 0.022 * i),
 				Vector3(0.095, 0.017, 0.013), glove)
-		var arm := pivot(self, Vector3(side * 0.238, 1.31, 0.12))
-		arms.append(arm)
-		rounded(arm, Vector3(0, -0.22, 0), Vector3(0.145, 0.50, 0.14), jacket)
-		rounded(arm, Vector3(0, -0.48, -0.035), Vector3(0.108, 0.17, 0.09), glove)
+		var arm := bone("upper_arm" + suffix, spine, Vector3(side * 0.238, 0.15, 0))
+		upper_arms.append(arm)
+		var arm_visual := attachment(arm)
+		arms.append(arm_visual)
+		rounded(arm_visual, Vector3(0, -0.115, 0), Vector3(0.145, 0.29, 0.14), jacket)
+		var elbow := bone("forearm" + suffix, arm, Vector3(0, -0.23, 0))
+		forearms.append(elbow)
+		var elbow_visual := attachment(elbow)
+		rounded(elbow_visual, Vector3(0, -0.105, 0), Vector3(0.135, 0.27, 0.13), jacket)
+		var hand := bone("hand" + suffix, elbow, Vector3(0, -0.25, -0.035))
+		var hand_visual := attachment(hand)
+		rounded(hand_visual, Vector3.ZERO, Vector3(0.108, 0.17, 0.09), glove)
+		arm_children.append([elbow_visual, hand_visual])
+	skeleton.reset_bone_poses()
+	skeleton.force_update_all_bone_transforms()
 	add_child(reach_pivot)
 	rounded(reach_pivot, Vector3(0, 0, -0.22), Vector3(0.14, 0.15, 0.48), jacket)
 	rounded(reach_pivot, Vector3(0, 0, -0.49), Vector3(0.12, 0.09, 0.19), glove)
@@ -50,11 +78,14 @@ func reach_for(target: Node3D) -> void:
 func pose(delta: float, phase: float, gait: float) -> void:
 	for i in range(thighs.size()):
 		var stride := sin(phase + PI * i) * gait
-		thighs[i].position.y = lerpf(thighs[i].position.y, 0.91 + sole_adjustments[i],
+		var hip_position := skeleton.get_bone_pose_position(thighs[i])
+		hip_position.y = lerpf(hip_position.y, -0.02 + sole_adjustments[i],
 			1.0 - exp(-13.0 * delta))
-		thighs[i].rotation.x = stride * 0.53
-		shins[i].rotation.x = -maxf(0.0, stride) * 0.59
-		arms[i].rotation.x = -stride * 0.26
+		skeleton.set_bone_pose_position(thighs[i], hip_position)
+		skeleton.set_bone_pose_rotation(thighs[i], Quaternion(Vector3.RIGHT, stride * 0.53))
+		skeleton.set_bone_pose_rotation(shins[i], Quaternion(Vector3.RIGHT, -maxf(0.0, stride) * 0.59))
+		skeleton.set_bone_pose_rotation(upper_arms[i], Quaternion(Vector3.RIGHT, -stride * 0.26))
+		skeleton.set_bone_pose_rotation(forearms[i], Quaternion(Vector3.RIGHT, -0.12 * absf(stride)))
 	reach_time = maxf(0.0, reach_time - delta)
 	var reaching := reach_time > 0.0 and is_instance_valid(reach_target)
 	reach_weight = move_toward(reach_weight, 1.0 if reaching else 0.0, delta * 7.0)
@@ -68,11 +99,22 @@ func pose(delta: float, phase: float, gait: float) -> void:
 		reach_pivot.scale.z = clampf(reach_pivot.global_position.distance_to(target) / 0.58, 0.7, 1.38)
 	arms[0].visible = not reach_pivot.visible or grab_side > 0
 	arms[1].visible = not reach_pivot.visible or grab_side < 0
+	for i in range(arms.size()):
+		for part: BoneAttachment3D in arm_children[i]:
+			part.visible = arms[i].visible
 
-func pivot(parent: Node3D, center: Vector3) -> Node3D:
-	var node := Node3D.new()
-	node.position = center
-	parent.add_child(node)
+func bone(bone_name: String, parent: int, offset: Vector3) -> int:
+	var index := skeleton.get_bone_count()
+	skeleton.add_bone(bone_name)
+	skeleton.set_bone_parent(index, parent)
+	skeleton.set_bone_rest(index, Transform3D(Basis.IDENTITY, offset))
+	return index
+
+func attachment(index: int) -> BoneAttachment3D:
+	var node := BoneAttachment3D.new()
+	node.name = skeleton.get_bone_name(index) + "_visual"
+	skeleton.add_child(node)
+	node.bone_name = skeleton.get_bone_name(index)
 	return node
 
 func rounded(parent: Node3D, center: Vector3, size: Vector3, material: Material) -> void:
@@ -98,3 +140,4 @@ func finish(color: String, texture: Texture2D) -> StandardMaterial3D:
 	result.albedo_texture = texture
 	result.roughness = 0.92
 	return result
+
