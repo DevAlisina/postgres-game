@@ -12,6 +12,7 @@ const FOOTSTEPS := {
 	"metal": preload("res://game/audio/metal.wav"),
 }
 const Workwear = preload("res://game/workwear.gd")
+const EquipmentPreview = preload("res://game/equipment/equipment_preview.gd")
 
 var camera := Camera3D.new()
 var move_finger := -1
@@ -25,6 +26,7 @@ var stride_weight := 0.0
 var view_pitch := 0.0
 var camera_roll := 0.0
 var workwear := Workwear.new()
+var equipment := EquipmentPreview.new()
 var focused_door: AnimatableBody3D
 var footstep := AudioStreamPlayer.new()
 var footstep_distance := 0.0
@@ -46,6 +48,8 @@ func _ready() -> void:
 	add_child(camera)
 	floor_snap_length = 0.35
 	add_child(workwear)
+	add_child(equipment)
+	equipment.setup(workwear.skeleton.get_node("hand_R_visual") as Node3D, camera)
 	footstep.volume_db = -13
 	var bus_index := AudioServer.get_bus_index("Footsteps")
 	if bus_index < 0:
@@ -113,6 +117,13 @@ func update_door_focus() -> void:
 	if not hit.is_empty() and hit.collider.is_in_group("interactive_door"):
 		focused_door = hit.collider
 
+func equipment_button_center() -> Vector2:
+	var screen := get_viewport().get_visible_rect().size
+	return Vector2(screen.x - 64.0, screen.y * 0.5)
+
+func toggle_equipment_preview() -> void:
+	equipment.set_inspecting(not equipment.inspecting)
+
 func interaction_rect() -> Rect2:
 	var screen := get_viewport().get_visible_rect().size
 	return Rect2(Vector2(screen.x - 170.0, screen.y - 130.0), Vector2(145.0, 56.0))
@@ -162,6 +173,10 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		touch_seen = true
 		if event.pressed:
+			if event.position.distance_to(equipment_button_center()) <= 34.0:
+				toggle_equipment_preview()
+				get_viewport().set_input_as_handled()
+				return
 			if is_instance_valid(focused_door) and interaction_rect().has_point(event.position):
 				use_queued = true
 				return
@@ -183,9 +198,15 @@ func _input(event: InputEvent) -> void:
 			stick_offset = (event.position - stick_origin).limit_length(STICK_RADIUS)
 		elif event.index == look_finger:
 			look(event.relative)
+	elif event is InputEventKey and event.physical_keycode == KEY_I and event.pressed and not event.echo:
+		toggle_equipment_preview()
 	elif event is InputEventKey and event.physical_keycode == KEY_E and event.pressed and not event.echo:
 		use_queued = true
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if not mouse_captured and event.position.distance_to(equipment_button_center()) <= 34.0:
+			toggle_equipment_preview()
+			get_viewport().set_input_as_handled()
+			return
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		mouse_captured = true
 	elif event is InputEventMouseMotion and mouse_captured:
