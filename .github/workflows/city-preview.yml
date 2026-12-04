@@ -6,6 +6,7 @@ on:
       - 'game/**'
       - 'project.godot'
       - 'tools/sector07/render_previews.gd'
+      - 'tools/sector07/apply_vertex_lighting.py'
       - 'tools/sector07/preview_views.json'
       - '.github/workflows/city-preview.yml'
   workflow_dispatch:
@@ -13,7 +14,7 @@ on:
       renderer:
         description: 'Rendering method'
         type: choice
-        default: forward_plus
+        default: mobile
         options:
           - forward_plus
           - mobile
@@ -52,6 +53,9 @@ jobs:
           mv "$RUNNER_TEMP/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$RUNNER_TEMP/godot-bin/godot"
           echo "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
 
+      - name: Restore baked city lighting
+        run: python3 tools/sector07/apply_vertex_lighting.py
+
       - name: Import project
         run: godot --headless --path . --editor --import
 
@@ -59,7 +63,7 @@ jobs:
         shell: bash
         env:
           CAMERA_JSON: ${{ inputs.views }}
-          RENDERER: ${{ inputs.renderer || 'forward_plus' }}
+          RENDERER: ${{ inputs.renderer || 'mobile' }}
         run: |
           case "$RENDERER" in forward_plus|mobile) ;; *) exit 1 ;; esac
           views="$RUNNER_TEMP/preview-views.json"
@@ -76,11 +80,12 @@ jobs:
             --script tools/sector07/render_previews.gd -- "$views" "$RUNNER_TEMP/city-previews" "$RENDERER" \
             2>&1 | tee "$RUNNER_TEMP/city-previews/render.log"
           test -s "$RUNNER_TEMP/city-previews/manifest.json"
+          if grep -Eq 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR|Parse Error' "$RUNNER_TEMP/city-previews/render.log"; then exit 1; fi
 
       - name: Upload rendered PNGs
         uses: actions/upload-artifact@v4
         with:
-          name: city-previews-${{ inputs.renderer || 'forward_plus' }}
+          name: city-previews-${{ inputs.renderer || 'mobile' }}
           path: |
             ${{ runner.temp }}/city-previews/*.png
             ${{ runner.temp }}/city-previews/manifest.json

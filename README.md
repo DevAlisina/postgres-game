@@ -6,13 +6,21 @@ Open `project.godot` in Godot and run `game/sector07/district.tscn`. The distric
 
 ## Android builds
 
-Every branch push runs the Android APK workflow (Godot 4.7.2, API 36 target). Forward+ is selected for desktop and mobile. Minimum Android is 10 (API 29), with Vulkan-capable hardware; the advanced effects are GPU intensive. Preview APKs include only ARM64 (arm64-v8a) native libraries to reduce download size; 32-bit and x86 devices are not supported by these builds. Each CI build uses a fresh debug signing key; uninstall a previous CI APK before updating.
+Every branch push runs the Android APK workflow (Godot 4.7.2, API 36 target). Mobile (Vulkan) is selected for desktop and Android. Minimum Android is 10 (API 29), with Vulkan-capable hardware; the advanced effects are GPU intensive. Preview APKs include only ARM64 (arm64-v8a) native libraries to reduce download size; 32-bit and x86 devices are not supported by these builds. Each CI build uses a fresh debug signing key; uninstall a previous CI APK before updating.
 
-Android currently uses a conservative Forward+ diagnostic profile to work around severe rendering corruption and poor performance reported on Redmi 12C (Mali-G52 MC2). On Android only, viewport stretching renders the final scene at a lower resolution, 3D resolution scale is 0.5 (bilinear), volumetric fog, SSR, SSAO, SSIL, SDFGI and glow are disabled, street lights no longer cast shadows, and the moon uses a simpler shadow. Ordinary fog, emissive materials, light colours, geometry and textures remain. Desktop and CI city previews retain the original environment. The workaround needs verification on the affected phone; it is not a confirmed driver fix.
+The production renderer is Mobile (Vulkan), following the isolated light diagnostics on Redmi 12C (Mali-G52 MC2): all 15 Mobile tests passed, while Forward+ local lights corrupted the frame ([Godot issue #126079](https://github.com/godotengine/godot/issues/126079)). The game retains the city geometry, all 16 coloured local lights, directional moonlight, emissive signs, wet materials, depth/height fog, tone mapping and glow. Two static reflection probes replace screen-space reflections. Forward+-only screen-space GI/AO and volumetric fog are disabled. On Android, the tested 0.5 bilinear 3D scale and viewport presentation settings remain, with a shorter moon shadow distance and only two nearby local shadow casters.
+
+Static indirect illumination and contact AO are precomputed offline into vertex colors stored in a compressed checked-in payload (vertex_lighting.b64) using Blender's CPU BVH: eight visibility-tested hemisphere samples, one approximate diffuse bounce from fixed street lights, and contact occlusion. This is a compact vertex bake (not Godot LightmapGI or a texture lightmap); it uses an approximate neutral surface reflectance and has limited detail on large triangles. The city shaders consume baked RGB irradiance and alpha occlusion while preserving real-time direct light, texture/normal maps, and emission. Before opening the project locally, run `python3 tools/sector07/apply_vertex_lighting.py` to reconstruct district_baked.glb (CI does this automatically). No GPU or Blender is needed for normal builds. Regenerate the lighting after editing the city geometry or lamp positions/energy:
+
+```sh
+blender -b -t 4 --python tools/sector07/bake_vertex_lighting.py
+```
+
+The original diagnostic stages retain their pre-change city configuration; the focused local-light reproduction suite is unchanged. The Mobile workaround still needs visual verification on the physical phone.
 
 ## City render previews
 
-The [City Render Preview workflow](https://github.com/DevAlisina/postgres-game/actions/workflows/city-preview.yml) renders the real district without building or installing an APK. It runs automatically when the game or preview configuration changes, or manually via **Run workflow**. Select Forward+ (default) or Mobile and optionally supply a JSON array of 1–12 cameras. For example:
+The [City Render Preview workflow](https://github.com/DevAlisina/postgres-game/actions/workflows/city-preview.yml) renders the real district without building or installing an APK. It runs automatically when the game or preview configuration changes, or manually via **Run workflow**. Select Mobile (default) or Forward+ and optionally supply a JSON array of 1–12 cameras. For example:
 
 ```json
 [{"name":"street","x":0.6,"y":1.75,"z":22.4,"yaw":0,"pitch":0,"fov":70}]

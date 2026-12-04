@@ -33,4 +33,7 @@ void fragment() {
 	METALLIC = 0.0;
 	NORMAL_MAP = texture(normal_texture, UV).rgb;
 	NORMAL_MAP_DEPTH = mix(0.68, 0.19, wet);
+	AO = COLOR.a;
+	AO_LIGHT_AFFECT = 0.25;
+	EMISSION = ALBEDO * COLOR.rgb;
 }

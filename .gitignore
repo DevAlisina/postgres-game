@@ -5,3 +5,9 @@ build/
 export_credentials.cfg
 android/build/
 android/.build_version
+
+# Generated from the original city GLB and committed baked lighting.
+/game/sector07/district_baked.glb
+/game/sector07/district_baked.glb.import
+/game/sector07/district_baked_*.png
+/game/sector07/district_baked_*.png.import

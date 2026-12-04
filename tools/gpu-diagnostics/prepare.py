@@ -14,9 +14,12 @@ def copy_city_samples(repo: Path, destination: Path) -> None:
     src = repo / "game/sector07"
     dst = destination / "game/sector07"
     dst.mkdir(parents=True, exist_ok=True)
-    for name in ("district.glb", "district.glb.import", "night_sky.gdshader", "wet_surface.gdshader"):
+    for name in ("district.glb", "district.glb.import", "night_sky.gdshader"):
         shutil.copyfile(src / name, dst / name)
-    scene = (src / "district.tscn").read_text()
+    # Keep the original diagnostic conditions separate from production lighting.
+    source = Path(__file__).resolve().parent
+    shutil.copyfile(source / "wet_baseline.gdshader", dst / "wet_surface.gdshader")
+    scene = (source / "city_baseline.tscn").read_text()
     scene = re.sub(r'^\[ext_resource type="Script"[^\n]*\]\n', "", scene, flags=re.M)
     scene = re.sub(r'^script = ExtResource\([^\n]+\)\n', "", scene, flags=re.M)
     (dst / "district.tscn").write_text(scene)

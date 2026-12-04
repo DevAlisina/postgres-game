@@ -13,9 +13,20 @@ func verify() -> void:
 	assert(scene.get_node("Sector07Geometry").get_child_count() == 25)
 	assert(scene.get_node("DistrictLights").get_child_count() == 16)
 	assert(scene.wet_materials.size() >= 2, "Wet surfaces must be assigned")
-	assert(scene.get_node("NightAtmosphere").environment.volumetric_fog_enabled)
-	assert(scene.get_node("NightAtmosphere").environment.ssr_enabled)
-	assert(ProjectSettings.get_setting("rendering/renderer/rendering_method") == "forward_plus")
+	assert(not scene.get_node("NightAtmosphere").environment.volumetric_fog_enabled)
+	assert(not scene.get_node("NightAtmosphere").environment.ssr_enabled)
+	assert(scene.get_node("NightAtmosphere").environment.glow_enabled)
+	assert(scene.baked_materials.size() > 0)
+	assert(scene.get_node("StreetReflectionSouth") is ReflectionProbe)
+	assert(scene.get_node("StreetReflectionNorth") is ReflectionProbe)
+	var surface_count := 0
+	for mesh in scene.get_node("Sector07Geometry").get_children():
+		for index in range(mesh.mesh.get_surface_count()):
+			assert(mesh.mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_COLOR)
+			assert(mesh.get_surface_override_material(index) is ShaderMaterial)
+			surface_count += 1
+	assert(surface_count > 0)
+	assert(ProjectSettings.get_setting("rendering/renderer/rendering_method") == "mobile")
 	for i in range(45):
 		await physics_frame
 	assert(scene.player.is_on_floor(), "Player must spawn on the walkable ground")
@@ -29,11 +40,11 @@ func verify() -> void:
 	assert(not environment.volumetric_fog_enabled)
 	assert(not environment.ssr_enabled and not environment.ssao_enabled)
 	assert(not environment.ssil_enabled and not environment.sdfgi_enabled)
-	assert(not environment.glow_enabled)
+	assert(environment.glow_enabled)
 	assert(is_equal_approx(root.scaling_3d_scale, 0.5))
 	for light in scene.get_node("DistrictLights").get_children():
-		assert(not light.shadow_enabled)
-	print("Android safe rendering profile OK (headless configuration test).")
+		assert(light.shadow_enabled == (light.name in [&"StreetLight_01", &"StreetLight_02"]))
+	print("Android Mobile rendering profile OK (headless configuration test).")
 	scene.queue_free()
 	await process_frame
 	quit()

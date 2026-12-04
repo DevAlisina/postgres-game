@@ -87,6 +87,9 @@ jobs:
           }
           GRADLE
 
+      - name: Restore baked city lighting
+        run: python3 tools/sector07/apply_vertex_lighting.py
+
       - name: Export and verify installable APK
         run: |
           godot --headless --path . --editor --import

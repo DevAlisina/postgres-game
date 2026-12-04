@@ -3,14 +3,16 @@ extends Node3D
 const Player = preload("res://game/player.gd")
 const HUD = preload("res://game/hud.gd")
 const WetSurface = preload("res://game/sector07/wet_surface.gdshader")
+const BakedSurface = preload("res://game/sector07/baked_surface.gdshader")
 const LAYOUT = preload("res://game/sector07/layout.tres")
 
 var player := Player.new()
 var wet_materials: Dictionary = {}
+var baked_materials: Dictionary = {}
 
 func _enter_tree() -> void:
-	# Keep the full Forward+ scene for desktop and CI previews. Android gets
-	# a conservative Vulkan profile before the environment enters the tree.
+	# Mobile is the production renderer on desktop and Android.
+	# Keep device-specific performance limits separate from the visual scene.
 	if OS.has_feature("android"):
 		apply_android_render_profile()
 
@@ -22,12 +24,12 @@ func apply_android_render_profile() -> void:
 	environment.ssao_enabled = false
 	environment.ssil_enabled = false
 	environment.sdfgi_enabled = false
-	environment.glow_enabled = false
+	environment.glow_enabled = true
 	atmosphere.environment = environment
-	# Preserve every light's colour and energy, without costly cube shadow maps.
+	# Preserve all local lights, but limit expensive cube shadow maps to the spawn area.
 	for child in get_node("DistrictLights").get_children():
 		if child is Light3D:
-			child.shadow_enabled = false
+			child.shadow_enabled = child.name in [&"StreetLight_01", &"StreetLight_02"]
 	var moon := get_node("SoftMoonlight") as DirectionalLight3D
 	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	moon.directional_shadow_max_distance = 32.0
@@ -35,12 +37,12 @@ func apply_android_render_profile() -> void:
 	var viewport := get_viewport()
 	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	viewport.scaling_3d_scale = 0.5
-	print("Android safe Forward+ profile: ", RenderingServer.get_current_rendering_method(),
+	print("Android Mobile profile: ", RenderingServer.get_current_rendering_method(),
 		" / ", RenderingServer.get_video_adapter_name(), " / ",
 		RenderingServer.get_video_adapter_api_version())
 
 func _ready() -> void:
-	apply_wet_materials($Sector07Geometry)
+	apply_city_materials($Sector07Geometry)
 	create_collision()
 	player.position = LAYOUT.spawn
 	player.rotation.y = 0.025
@@ -59,26 +61,56 @@ func _ready() -> void:
 		ambience.finished.connect(ambience.play)
 		add_child(ambience)
 
-func apply_wet_materials(node: Node) -> void:
+func apply_city_materials(node: Node) -> void:
 	if node is MeshInstance3D:
 		var instance := node as MeshInstance3D
 		for index in range(instance.mesh.get_surface_count()):
 			var original := instance.mesh.surface_get_material(index) as StandardMaterial3D
 			if original == null:
 				continue
-			var material_name := original.resource_name.to_lower()
-			if not ("asphalt_wet" in material_name or "paving_wet" in material_name):
+			if not (instance.mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_COLOR):
+				push_error("City mesh is missing baked vertex lighting: " + str(instance.name))
 				continue
-			if not wet_materials.has(material_name):
-				var material := ShaderMaterial.new()
-				material.resource_name = material_name
-				material.shader = WetSurface
-				material.set_shader_parameter("albedo_texture", original.albedo_texture)
-				material.set_shader_parameter("normal_texture", original.normal_texture)
-				wet_materials[material_name] = material
-			instance.set_surface_override_material(index, wet_materials[material_name])
+			var material_name := original.resource_name.to_lower()
+			if "asphalt_wet" in material_name or "paving_wet" in material_name:
+				if not wet_materials.has(material_name):
+					var material := ShaderMaterial.new()
+					material.resource_name = material_name
+					material.shader = WetSurface
+					material.set_shader_parameter("albedo_texture", original.albedo_texture)
+					material.set_shader_parameter("normal_texture", original.normal_texture)
+					wet_materials[material_name] = material
+				instance.set_surface_override_material(index, wet_materials[material_name])
+			else:
+				if not baked_materials.has(original):
+					baked_materials[original] = make_baked_material(original)
+				instance.set_surface_override_material(index, baked_materials[original])
 	for child in node.get_children():
-		apply_wet_materials(child)
+		apply_city_materials(child)
+
+func make_baked_material(original: StandardMaterial3D) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.resource_name = original.resource_name
+	material.shader = BakedSurface
+	var parameters := {
+		"albedo_texture": original.albedo_texture,
+		"albedo_color": original.albedo_color,
+		"normal_texture": original.normal_texture,
+		"normal_strength": original.normal_scale if original.normal_enabled else 0.0,
+		"roughness_texture": original.roughness_texture,
+		"roughness_factor": original.roughness,
+		"has_roughness_texture": original.roughness_texture != null,
+		"metallic_texture": original.metallic_texture,
+		"metallic_factor": original.metallic,
+		"has_metallic_texture": original.metallic_texture != null,
+		"emission_texture": original.emission_texture,
+		"emission_color": original.emission,
+		"emission_energy": original.emission_energy_multiplier if original.emission_enabled else 0.0,
+	}
+	for parameter in parameters:
+		if parameters[parameter] != null:
+			material.set_shader_parameter(parameter, parameters[parameter])
+	return material
 
 func add_box_collision(parent: Node3D, label: String, center: Vector3, size: Vector3) -> void:
 	var body := StaticBody3D.new()
