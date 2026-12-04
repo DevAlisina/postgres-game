@@ -9,14 +9,15 @@ const DEFAULTS := {
 	"fog": true, "fog_density": 0.017, "ambient": 0.55,
 	"wetness": 0.78, "emissive_spill": 1.0,
 	"reflection_quality": 2, "normal_detail": true, "dynamic_lights": 4,
+	"occlusion": true, "lod_threshold": 1.5, "backface": true,
 }
 
 const PROFILES := {
-	"potato": {"scale":0.5,"msaa":0,"post_aa":0,"shadows":0,"glow":false,"normal_detail":false,"reflection_quality":0,"dynamic_lights":0},
-	"low": {"scale":0.75,"msaa":0,"post_aa":0,"shadows":0,"glow":true,"normal_detail":false,"reflection_quality":1,"dynamic_lights":2},
-	"medium": {"scale":1.0,"msaa":1,"post_aa":0,"shadows":0,"glow":true,"normal_detail":true,"reflection_quality":2,"dynamic_lights":4},
-	"high": {"scale":1.0,"msaa":2,"post_aa":0,"shadows":1,"glow":true,"normal_detail":true,"reflection_quality":3,"dynamic_lights":8},
-	"ultra": {"scale":1.0,"msaa":3,"post_aa":0,"shadows":2,"glow":true,"normal_detail":true,"reflection_quality":3,"dynamic_lights":16},
+	"potato": {"occlusion":true,"lod_threshold":4.0,"backface":true,"scale":0.5,"msaa":0,"post_aa":0,"shadows":0,"glow":false,"normal_detail":false,"reflection_quality":0,"dynamic_lights":0},
+	"low": {"occlusion":true,"lod_threshold":2.5,"backface":true,"scale":0.75,"msaa":0,"post_aa":0,"shadows":0,"glow":true,"normal_detail":false,"reflection_quality":1,"dynamic_lights":2},
+	"medium": {"occlusion":true,"lod_threshold":1.5,"backface":true,"scale":1.0,"msaa":1,"post_aa":0,"shadows":0,"glow":true,"normal_detail":true,"reflection_quality":2,"dynamic_lights":4},
+	"high": {"occlusion":true,"lod_threshold":1.0,"backface":true,"scale":1.0,"msaa":2,"post_aa":0,"shadows":1,"glow":true,"normal_detail":true,"reflection_quality":3,"dynamic_lights":8},
+	"ultra": {"occlusion":true,"lod_threshold":0.5,"backface":true,"scale":1.0,"msaa":3,"post_aa":0,"shadows":2,"glow":true,"normal_detail":true,"reflection_quality":3,"dynamic_lights":16},
 }
 var values := DEFAULTS.duplicate()
 
@@ -47,10 +48,10 @@ func load_saved() -> void:
 			var value: Variant = file.get_value("render", key, DEFAULTS[key])
 			if typeof(value) == typeof(DEFAULTS[key]):
 				values[key] = value
-	for key in ["overlay", "vsync", "fog", "glow", "normal_detail"]:
+	for key in ["overlay", "vsync", "fog", "glow", "normal_detail", "occlusion", "backface"]:
 		values[key] = bool(values[key])
-	for key in ["scale", "shadow_distance", "glow_intensity", "fog_density", "ambient", "wetness", "emissive_spill"]:
-		var limits: Array = {"scale":[0.5,1.0],"shadow_distance":[10.0,65.0],"glow_intensity":[0.0,2.0],"fog_density":[0.0,0.06],"ambient":[0.0,1.5],"wetness":[0.0,1.0],"emissive_spill":[0.0,2.0]}[key]
+	for key in ["scale", "shadow_distance", "glow_intensity", "fog_density", "ambient", "wetness", "emissive_spill", "lod_threshold"]:
+		var limits: Array = {"scale":[0.5,1.0],"shadow_distance":[10.0,65.0],"glow_intensity":[0.0,2.0],"fog_density":[0.0,0.06],"ambient":[0.0,1.5],"wetness":[0.0,1.0],"emissive_spill":[0.0,2.0],"lod_threshold":[0.0,4.0]}[key]
 		values[key] = clampf(values[key], limits[0], limits[1])
 	for key in ["msaa","post_aa","fps","shadows","atlas","reflection_quality","dynamic_lights"]:
 		var allowed: Array = {"msaa":[0,1,2,3],"post_aa":[0,1,2],"fps":[0,30,60,90],"shadows":[0,1,2],"atlas":[512,1024,2048,4096],"reflection_quality":[0,1,2,3],"dynamic_lights":[0,2,4,8,16]}[key]
@@ -93,7 +94,7 @@ func apply(district: Node, key: String = "") -> void:
 			mat.set_shader_parameter("emissive_spill_strength", values.emissive_spill)
 
 	if key in ["", "ambient", "wetness", "emissive_spill", "normal_detail", "reflection_quality"]:
-		for mat in district.optimized_materials.values():
+		for mat in district.optimized_materials.values() + district.culled_materials.values():
 			mat.set_shader_parameter("ambient_energy", values.ambient)
 			mat.set_shader_parameter("emissive_spill_strength", values.emissive_spill)
 			mat.set_shader_parameter("wetness", values.wetness)
@@ -102,3 +103,5 @@ func apply(district: Node, key: String = "") -> void:
 	if key in ["", "dynamic_lights", "shadows"]:
 		district.dynamic_light_budget = values.dynamic_lights
 		district.update_dynamic_lights(district.player.position if not district.player.is_inside_tree() else district.player.global_position)
+	if key in ["", "occlusion", "lod_threshold", "backface"]:
+		district.apply_geometry_settings(values.occlusion, values.lod_threshold, values.backface)

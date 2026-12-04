@@ -3,7 +3,6 @@ extends Node
 
 const Export = preload("res://game/debug/benchmark_export.gd")
 const Settings = preload("res://game/debug/render_settings.gd")
-const LAYOUT = preload("res://game/sector07/layout.tres")
 const WARMUP_SECONDS := 4.0
 const SAMPLE_SECONDS := 8.0
 const LEGACY_STAGES := [
@@ -37,6 +36,21 @@ const OPTIMIZED_STAGES := [
 	["baseline_repeat", "Optimized Medium repeat (native)"],
 ]
 
+const GEOMETRY_STAGES := [
+	["previous_geometry", "Previous geometry settings (native)"],
+	["baseline", "New Medium (native)"],
+	["occlusion_off", "Occlusion culling off"],
+	["lod_previous", "Previous LOD threshold (1 px)"],
+	["backface_off", "Selective backface culling off"],
+	["lod_aggressive", "Aggressive LOD (4 px)"],
+	["msaa_off", "3D MSAA off"],
+	["msaa4", "4x MSAA only"],
+	["msaa8", "8x MSAA only"],
+	["shadows_selected", "Selected dynamic shadows only"],
+	["shadows_all", "All currently budgeted dynamic shadows"],
+	["baseline_repeat", "New Medium repeat (native)"],
+]
+
 signal progress(message: String)
 signal completed(result: Dictionary)
 
@@ -54,7 +68,6 @@ var shader_variants: Dictionary = {}
 var camera: Camera3D
 var occluders: Node3D
 var viewport: Viewport
-var saved_occlusion := false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -66,7 +79,6 @@ func _notification(what: int) -> void:
 func capture() -> void:
 	viewport = district.get_viewport()
 	saved_settings = settings.values.duplicate(true)
-	saved_occlusion = viewport.use_occlusion_culling
 	surfaces.clear()
 	variants.clear()
 	shader_variants.clear()
@@ -77,23 +89,6 @@ func capture() -> void:
 		saved_visibility[node] = node.visible
 	for node in district.find_children("*", "ReflectionProbe", true, false):
 		saved_visibility[node] = node.visible
-
-func create_occluders() -> void:
-	occluders = Node3D.new()
-	occluders.name = "BenchmarkOccluders"
-	district.add_child(occluders)
-	# Conservative interior boxes, not facade geometry. Diagnostic only.
-	for block in LAYOUT.blocks:
-		var height: float = block[4] * 2.85
-		if block[2] <= 2.0 or block[3] <= 2.0 or height <= 2.0:
-			continue
-		var instance := OccluderInstance3D.new()
-		var box := BoxOccluder3D.new()
-		box.size = Vector3(block[2] - 2.0, height - 2.0, block[3] - 2.0)
-		instance.occluder = box
-		instance.position = Vector3(block[0], height * 0.5, block[1])
-		occluders.add_child(instance)
-	occluders.hide()
 
 func variant(original: ShaderMaterial, stage: String) -> Material:
 	var key := "%s:%s" % [original.get_instance_id(), stage]
@@ -148,7 +143,7 @@ func variant(original: ShaderMaterial, stage: String) -> Material:
 	variants[key] = copy
 	return copy
 
-func apply_stage(stage: String, legacy_suite: bool = false) -> void:
+func apply_stage(stage: String, legacy_suite: bool = false, geometry_suite: bool = false) -> void:
 	if not legacy_suite and stage != "legacy_reference":
 		district.set_legacy_lighting(false)
 		settings.values = Settings.DEFAULTS.duplicate()
@@ -158,18 +153,34 @@ func apply_stage(stage: String, legacy_suite: bool = false) -> void:
 		if stage == "reflections_off": settings.values.reflection_quality = 0
 		if stage == "normal_off": settings.values.normal_detail = false
 		if stage == "dynamic_off": settings.values.dynamic_lights = 0
+		if not geometry_suite or stage == "previous_geometry":
+			settings.values.occlusion = false
+			settings.values.lod_threshold = 1.0
+			settings.values.backface = false
+		if geometry_suite:
+			match stage:
+				"occlusion_off": settings.values.occlusion = false
+				"lod_previous": settings.values.lod_threshold = 1.0
+				"backface_off": settings.values.backface = false
+				"lod_aggressive": settings.values.lod_threshold = 4.0
+				"msaa_off": settings.values.msaa = 0
+				"msaa4": settings.values.msaa = 2
+				"msaa8": settings.values.msaa = 3
+				"shadows_selected": settings.values.shadows = 1
+				"shadows_all": settings.values.shadows = 2
 		settings.values.vsync = false
 		settings.values.fps = 0
 		settings.apply(district)
 		district.update_dynamic_lights(camera.global_position)
-		viewport.use_occlusion_culling = false
-		occluders.hide()
 		return
 	district.set_legacy_lighting(true)
 	settings.values = Settings.DEFAULTS.duplicate()
 	settings.values.vsync = false
 	settings.values.fps = 0
 	settings.values.shadows = 1
+	settings.values.occlusion = stage in ["occlusion", "combined"]
+	settings.values.lod_threshold = 1.0
+	settings.values.backface = false
 	if stage in ["shadows_off", "combined"]:
 		settings.values.shadows = 0
 	settings.apply(district)
@@ -179,8 +190,6 @@ func apply_stage(stage: String, legacy_suite: bool = false) -> void:
 			node.visible = false
 		if node is ReflectionProbe and stage in ["probes_off", "combined"]:
 			node.visible = false
-	viewport.use_occlusion_culling = stage in ["occlusion", "combined"]
-	occluders.visible = viewport.use_occlusion_culling
 	for entry in surfaces:
 		var mat: Material = entry.material
 		if stage in ["wet_simple", "normal_off", "specular_off", "baked_simple", "backface", "simple_lit", "unshaded", "combined"]:
@@ -189,8 +198,6 @@ func apply_stage(stage: String, legacy_suite: bool = false) -> void:
 
 func restore() -> void:
 	district.set_legacy_lighting(false)
-	viewport.use_occlusion_culling = saved_occlusion
-	occluders.queue_free()
 	district.player.camera.make_current()
 	camera.queue_free()
 	settings.values = saved_settings
@@ -246,12 +253,12 @@ func measure() -> Dictionary:
 		"frame_ms": frame_stats, "cpu_render_ms": summarize(cpu), "gpu_render_ms": summarize(gpu),
 		"draw_calls": summarize(draws), "primitives": summarize(primitives), "video_memory_mib": summarize(memory)}
 
-func run(legacy_suite: bool = false) -> void:
+func run(legacy_suite: bool = false, geometry_suite: bool = true) -> void:
 	if active: return
 	active = true
 	cancel_requested = false
 	capture()
-	create_occluders()
+	occluders = district.city_occluders
 	camera = Camera3D.new()
 	district.add_child(camera)
 	camera.near = district.player.camera.near
@@ -263,8 +270,8 @@ func run(legacy_suite: bool = false) -> void:
 		{"id": "player_view", "transform": current},
 		{"id": "central_avenue", "transform": Transform3D(Basis.from_euler(Vector3(deg_to_rad(5.0), deg_to_rad(-9.0), 0)), Vector3(-2.4, 1.75, 9.0))},
 	]
-	var stages := LEGACY_STAGES if legacy_suite else OPTIMIZED_STAGES
-	var report := {"schema": 2, "suite": "legacy" if legacy_suite else "optimized", "lighting": "vertex_direct_baked_v1", "started": Time.get_datetime_string_from_system(true),
+	var stages := LEGACY_STAGES if legacy_suite else (GEOMETRY_STAGES if geometry_suite else OPTIMIZED_STAGES)
+	var report := {"schema": 3, "suite": "legacy" if legacy_suite else ("geometry" if geometry_suite else "optimized"), "textures": "native_albedo_astc_normal_rough_v1", "lighting": "vertex_direct_baked_v1", "started": Time.get_datetime_string_from_system(true),
 		"engine": Engine.get_version_info(), "os": OS.get_name(), "os_version": OS.get_version(),
 		"device": OS.get_model_name(), "processor": OS.get_processor_name(), "renderer": RenderingServer.get_current_rendering_method(),
 		"gpu": RenderingServer.get_video_adapter_name(), "api": RenderingServer.get_video_adapter_api_version(),
@@ -281,7 +288,7 @@ func run(legacy_suite: bool = false) -> void:
 			if cancel_requested: break
 			step += 1
 			progress.emit("Benchmark running  %d/%d\n%s / %s" % [step, stages.size()*views.size(), view.id, stage[1]])
-			apply_stage(stage[0], legacy_suite)
+			apply_stage(stage[0], legacy_suite, geometry_suite)
 			var result := await measure()
 			result["stage"] = stage[0]
 			result["settings"] = settings.values.duplicate()

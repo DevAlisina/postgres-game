@@ -49,3 +49,19 @@ The Redmi 12C benchmark identified GPU rather than CPU render time as the main b
 To preserve the night lighting while avoiding the most expensive calculations, the city now stores fixed direct illumination, moon visibility, dominant local-light direction and intensity per vertex in a new compressed payload, imported as CUSTOM1 and CUSTOM2. The existing bounce, AO and emissive spill are retained. A single approximate specular lobe and offline environment reflection maps reproduce view-dependent wet street highlights without capturing reflection probes during gameplay. Dynamic actors retain separately budgeted nearby lamps. Static illumination is present in every profile. Native-resolution Medium is the default; Potato through Ultra are live debug presets.
 
 The new 22-stage comparison suite measures old and optimized materials on the same Mobile renderer and compares the quality presets; the 28-stage legacy suite remains available. Headless scene/import tests passed, including benchmark completion, cancellation, settings restoration and profile controls. GPU shader rendering, visual equivalence, thermal behavior and performance on the Redmi 12C still require real-device validation. No FPS improvement is claimed before measurement.
+
+## Physical-device result and geometry follow-up
+
+A complete on-device 22-stage benchmark (Godot 4.7.2, Vulkan Mobile, Mali-G52 MC2, 2201 × 960, 3D MSAA 2x) confirmed the prior lighting optimization on two fixed cameras:
+
+| Measurement | Player view old / optimized | Central avenue old / optimized |
+|---|---:|---:|
+| Mean FPS | 4.48 / 34.86 | 5.42 / 33.85 |
+| Mean GPU ms | 212.21 / 21.86 | 183.31 / 22.64 |
+| P95 frame ms | 846.74 / 32.28 | 186.54 / 32.91 |
+| Draw calls | 72 / 24 | 52 / 24 |
+| Primitives | 383,164 / 164,102 | 380,358 / 165,276 |
+
+The compared configurations differ in direct lighting, reflection capture and dynamic shadow settings, so the speedup measures the whole optimization, not one individual feature. Medium repeat returned 34.34/31.40 FPS. Reflections and normal maps individually cost only a few FPS; preserving them is preferable. High/Ultra combined settings were markedly slower (Ultra 10.00 FPS on the avenue), so the next suite isolates MSAA and shadows rather than attributing the slowdown to one cause. Memory readings in the benchmark retain resources from earlier stages and should not be interpreted as cold-start memory.
+
+The next production changes preserve all 440,532 baked vertices and the original city layout. Conservative interior occluders, profile-controlled screen-error LOD thresholds and selective culling of exterior-facing surfaces reduce hidden geometry work; source meshes and collision remain unchanged. Normal/roughness textures receive explicit high-quality VRAM compression at native resolution, while albedo/emission and precomputed reflection maps remain lossless. The 24-stage geometry suite measures these runtime controls against the previous geometry settings at native resolution; texture compression is a shared import-time change. Headless inspection verified LOD resources on 240 surfaces, 152 safe-culling overrides, 13 occluders and the compressed texture variants. Actual visual quality and performance of this follow-up require physical-device testing.

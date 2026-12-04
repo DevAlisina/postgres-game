@@ -6,7 +6,21 @@ Open `project.godot` in Godot and run `game/sector07/district.tscn`. The distric
 
 ## Android builds
 
-Every branch push runs the Android APK workflow (Godot 4.7.2, API 36 target). Mobile (Vulkan) is selected for desktop and Android. Minimum Android is 10 (API 29), with Vulkan-capable hardware; the advanced effects are GPU intensive. Preview APKs include only ARM64 (arm64-v8a) native libraries to reduce download size; 32-bit and x86 devices are not supported by these builds. Each CI build uses a fresh debug signing key; uninstall a previous CI APK before updating. Releases also include a byte-verified 7z archive (LZMA2 Ultra, 256 MiB dictionary, 273 fast bytes, 256 match finder cycles) and SHA256SUMS.txt.
+Every branch push runs the Android APK workflow (Godot 4.7.2, API 36 target). Mobile (Vulkan) is selected for desktop and Android. Minimum Android is 10 (API 29), with Vulkan-capable hardware; the advanced effects are GPU intensive. Preview APKs include only ARM64 (arm64-v8a) native libraries to reduce download size; 32-bit and x86 devices are not supported by these builds. CI uses one persistent private debug signing key, with monotonically increasing version codes. Uninstall an older differently signed APK once when migrating; later previews install as updates and preserve app data. Releases also include a byte-verified 7z archive (LZMA2 Ultra, 256 MiB dictionary, 273 fast bytes, 256 match finder cycles) and SHA256SUMS.txt.
+
+### Configure persistent preview signing (repository owner)
+
+Generate a dedicated debug-only key locally, or reuse your own compatible saved debug keystore. Do not share or commit the private keystore.
+
+```sh
+keytool -genkeypair -keystore postgres-debug.keystore -storetype JKS \
+  -storepass android -keypass android -alias androiddebugkey \
+  -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Postgres Game Debug"
+base64 -w0 postgres-debug.keystore | gh secret set ANDROID_DEBUG_KEYSTORE_B64 -R DevAlisina/postgres-game
+gh secret list -R DevAlisina/postgres-game
+```
+
+Keep a secure backup of this file. The main Android workflow refuses to generate a replacement key if the secret is missing or invalid. It verifies the resulting APK certificate SHA-256 against the configured key before publishing. The package remains `org.loadingyard.prototype`. These keys are for debug previews, not store releases. Diagnostic APK workflows retain their separate signing behavior.
 
 The production renderer remains **Mobile (Vulkan)** only, following the isolated light diagnostics on Redmi 12C (Mali-G52 MC2): all 15 Mobile tests passed, while Forward+ local lights corrupted the frame ([Godot issue #126079](https://github.com/godotengine/godot/issues/126079)). See [the engineering report](docs/engineering/mali-rendering-investigation.md).
 
@@ -24,7 +38,13 @@ Open Debug Settings with Android Back (button or gesture), or desktop Escape. Se
 | High | 100% native | 4x | On | Blended baked maps | 8 | Selected |
 | Ultra | 100% native | 8x | On | Blended baked maps | 16 | All |
 
-All presets keep static diffuse lighting, including emissive spill. Only Potato disables glow. Render scale changes 3D resolution, not the UI. These are quality settings rather than measured FPS guarantees.
+All presets keep static diffuse lighting, including emissive spill. They also enable conservative occlusion and selective backface culling. LOD thresholds (screen-pixel error) are 4 / 2.5 / 1.5 / 1 / 0.5 for Potato through Ultra. Debug Settings exposes the three geometry controls independently; a threshold of 0 disables automatic LOD. Near meshes use full detail; baked vertex attributes are retained.  Only Potato disables glow. Render scale changes 3D resolution, not the UI. These are quality settings rather than measured FPS guarantees.
+
+### Geometry and texture optimization
+
+Thirteen conservative occlusion boxes sit strictly inside the solid building blocks already used by the procedural city source. Other structures are not treated as occluders. On the imported 25 spatial chunks, 240 of 514 surfaces have Godot-generated index-buffer LODs. Medium increases the existing default threshold from 1 to 1.5 pixels; no original mesh, lighting payload, or collision shape is modified. Backface culling is enabled only on 152 surfaces with exterior-facing ground, masonry, concrete or mounted glazing materials; open architecture, foliage, signs, fans and thin props remain two-sided.
+
+The assembly script now extracts the original 110 embedded city textures at their original dimensions and explicitly generates import settings. Albedo remains lossless for the retro textures, readable signs, and emissive appearance; reflection radiance maps are also unchanged. Normal and roughness maps use high-quality hardware compression (ASTC 4x4 on Android, BPTC on desktop) with mipmaps and full RGB channel retention. Generated PNGs and import metadata stay out of version control. This texture policy is a rebuild-time change, not a fake runtime quality slider.
 
 ### Rebuilding lighting
 
@@ -42,7 +62,9 @@ The original diagnostic stages retain their pre-change city configuration; the f
 
 ### On-device render benchmark (debug APK)
 
-Open Debug Settings with Android Back or desktop Esc, then select **Start render benchmark**. The benchmark freezes gameplay and tests the current camera view and a fixed central avenue view. It runs **22 stages** (roughly five minutes), comparing the old native-resolution real-time lighting against optimized Medium, isolated highlight/reflection/normal-map/dynamic-light changes, Potato/Low/High/Ultra, and a repeated Medium reference. Each stage warms up for four seconds and samples for eight seconds; FPS is uncapped and VSync requested off. The report includes the effective per-stage configuration and render resolution.
+Open Debug Settings with Android Back or desktop Esc, then select **Start geometry benchmark (24 tests)**. At native resolution, the suite compares the previous geometry configuration to the new Medium, individually disables occlusion and selective backface culling, restores the old 1-pixel LOD threshold or tests 4-pixel LOD, isolates MSAA off/4x/8x and selected/all currently budgeted dynamic shadows, and repeats Medium. Each stage warms up for four seconds and samples for eight seconds in both the current camera and a fixed central avenue view; allow about five minutes. FPS is uncapped and VSync requested off. The new texture compression is shared across stages and cannot be isolated by a runtime toggle.
+
+**Lighting comparison (22 tests)** retains the prior native-resolution real-time versus baked lighting, isolated highlight/reflection/normal/dynamic-light changes, quality profiles, and repeated Medium reference. It restores the prior geometry threshold and disables the new culling optimizations for comparability (textures still use the new import policy).
 
 **Legacy light diagnostics (28 tests)** preserves the earlier 14-stage-per-view suite: local lights, shadows, probes, wet noise, normal maps, metallic/specular, baked shader work, backface culling, experimental interior-box occluders, simple lit/unshaded and combined reductions. These tests temporarily restore the old lighting on the same Mobile renderer. Box occluders are not production-validated.
 

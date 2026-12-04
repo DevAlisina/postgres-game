@@ -118,15 +118,19 @@ func build_menu() -> void:
 	section("DIAGNOSTICS")
 	toggle("overlay","Performance overlay")
 	var start := Button.new()
-	start.text = "Start render benchmark"
-	start.pressed.connect(func(): start_benchmark(false))
+	start.text = "Start geometry benchmark (24 tests)"
+	start.pressed.connect(func(): start_benchmark(false, true))
 	column.add_child(start)
+	var lighting := Button.new()
+	lighting.text = "Lighting comparison (22 tests)"
+	lighting.pressed.connect(func(): start_benchmark(false, false))
+	column.add_child(lighting)
 	var legacy := Button.new()
 	legacy.text = "Legacy light diagnostics (28 tests)"
 	legacy.pressed.connect(func(): start_benchmark(true))
 	column.add_child(legacy)
 	var description := Label.new()
-	description.text = "22 tests • ~5 min • presets + old reference\nReport saved in Downloads/PostgresGame."
+	description.text = "24 tests • ~5 min • culling, LOD, AA, shadows\nJSON: Downloads/PostgresGame or private files."
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(description)
 	benchmark_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -149,6 +153,10 @@ func build_menu() -> void:
 	choice("post_aa","Screen-space AA",["Off","FXAA","SMAA"],[0,1,2])
 	choice("fps","Frame limit",["Unlimited","30 FPS","60 FPS","90 FPS"],[0,30,60,90])
 	toggle("vsync","VSync")
+	section("GEOMETRY")
+	toggle("occlusion","Occlusion culling")
+	choice("lod_threshold","Mesh LOD (pixel error)",["Off","0.5 px","1 px","1.5 px","2.5 px","4 px"],[0.0,0.5,1.0,1.5,2.5,4.0])
+	toggle("backface","Safe backface culling")
 	section("LIGHTING & SHADOWS")
 	choice("dynamic_lights","Dynamic object lights",["Off","2","4","8","16"],[0,2,4,8,16])
 	choice("reflection_quality","Surface reflections",["Off","Highlights only","Baked map","Blended maps"],[0,1,2,3])
@@ -262,7 +270,7 @@ func build_benchmark_panel() -> void:
 	items.add_child(benchmark_cancel)
 	benchmark_panel.hide()
 
-func start_benchmark(legacy_suite: bool = false) -> void:
+func start_benchmark(legacy_suite: bool = false, geometry_suite: bool = true) -> void:
 	if benchmark.active or not opened: return
 	panel.hide()
 	benchmark_result.text = ""
@@ -270,7 +278,7 @@ func start_benchmark(legacy_suite: bool = false) -> void:
 	benchmark_status.text = "Benchmark starting..."
 	benchmark_panel.show()
 	overlay.set_active(false)
-	benchmark.run(legacy_suite)
+	benchmark.run(legacy_suite, geometry_suite)
 
 func finish_benchmark(result: Dictionary) -> void:
 	benchmark_panel.hide()

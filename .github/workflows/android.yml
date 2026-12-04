@@ -28,6 +28,36 @@ jobs:
         with:
           packages: ""
 
+      - name: Configure SDK paths and persistent debug signing
+        env:
+          ANDROID_DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$ANDROID_DEBUG_KEYSTORE_B64" ]; then
+            echo "::error::Set the repository secret ANDROID_DEBUG_KEYSTORE_B64 before building. See README.md. Refusing to generate a different signing key."
+            exit 1
+          fi
+          umask 077
+          mkdir -p "$HOME/.config/godot" "$HOME/.android"
+          printf '%s' "$ANDROID_DEBUG_KEYSTORE_B64" | base64 --decode > "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey >/dev/null
+          keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey \
+            | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/debug-cert.sha256"
+          # Preserve package identity; use the monotonically increasing CI run number.
+          sed -i "s/^version\/code=.*/version\/code=$((GITHUB_RUN_NUMBER + 1))/" export_presets.cfg
+          cat > "$HOME/.config/godot/editor_settings-4.7.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
+          SETTINGS
+          {
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
+          } >> "$GITHUB_ENV"
+
       - name: Install Android SDK packages
         run: |
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;${ANDROID_BUILD_TOOLS}"
@@ -48,26 +78,6 @@ jobs:
           unzip -q -j "$RUNNER_TEMP/templates.tpz" 'templates/android_source.zip' 'templates/android_debug.apk' -d "$template_dir"
           unzip -q "$template_dir/android_source.zip" -d android/build
           printf '%s' "${GODOT_VERSION}.stable" > android/.build_version
-
-      - name: Configure SDK paths and debug signing
-        run: |
-          mkdir -p "$HOME/.config/godot" "$HOME/.android"
-          keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android \
-            -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
-            -validity 10000 -dname 'CN=Postgres Game CI, O=Android, C=US'
-          cat > "$HOME/.config/godot/editor_settings-4.7.tres" <<SETTINGS
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/java_sdk_path = "$JAVA_HOME"
-          export/android/android_sdk_path = "$ANDROID_HOME"
-          export/android/debug_keystore = "$HOME/.android/debug.keystore"
-          SETTINGS
-          {
-            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore"
-            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
-            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
-          } >> "$GITHUB_ENV"
 
       - name: Configure fallback for rate-limited Maven dependency
         run: |
@@ -108,7 +118,10 @@ jobs:
             sleep "$((attempt * 12))"
           done
           tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
-          "$tools/apksigner" verify --verbose build/postgres-game.apk
+          "$tools/apksigner" verify --verbose --print-certs build/postgres-game.apk | tee "$RUNNER_TEMP/apk-signature.log"
+          expected="$(cat "$RUNNER_TEMP/debug-cert.sha256")"
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/apk-signature.log")"
+          test "$actual" = "$expected"
           manifest="$("$tools/aapt" dump badging build/postgres-game.apk)"
           grep -Fx "sdkVersion:'29'" <<< "$manifest"
           grep -Fx "targetSdkVersion:'36'" <<< "$manifest"
@@ -142,4 +155,4 @@ jobs:
         run: |
           gh release create "android-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" build/postgres-game.apk build/postgres-game.7z build/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --prerelease --title "Android preview ${GITHUB_RUN_NUMBER}" \
-            --notes "Debug-signed ARM64 APK for Android 10+ (Vulkan). For a smaller download, extract postgres-game.7z and install the unchanged APK. SHA256SUMS.txt verifies both downloads. Uninstall a previous CI build before updating. Source commit: $GITHUB_SHA"
+            --notes "Debug-signed ARM64 APK for Android 10+ (Vulkan). For a smaller download, extract postgres-game.7z and install the unchanged APK. SHA256SUMS.txt verifies both downloads. Uses the persistent preview signing key; updates preserve app data. Uninstall once only if migrating from an older differently signed CI build. Source commit: $GITHUB_SHA"

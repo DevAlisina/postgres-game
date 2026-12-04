@@ -6,10 +6,56 @@ import base64
 import hashlib
 import json
 import struct
+import re
 import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 CITY = ROOT / "game/sector07"
+
+def prepare_textures(doc, binary):
+    """Keep exact source pixels, but allow deterministic GPU texture imports.
+
+    The 128x128 albedo/sign textures and reflection radiance remain lossless.
+    Normal and roughness maps use high quality VRAM compression (ASTC 4x4
+    on Android, BPTC on desktop), with all three channels preserved.
+    External files and import settings are generated, not committed.
+    """
+    for image in doc["images"]:
+        name = image["name"]
+        if not re.fullmatch(r"[a-zA-Z0-9_]+", name):
+            raise ValueError("Unexpected city texture name: " + name)
+        view = doc["bufferViews"][image.pop("bufferView")]
+        start = view.get("byteOffset", 0)
+        data = bytes(binary[start:start + view["byteLength"]])
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError("Expected PNG city texture: " + name)
+        target = CITY / ("district_baked_" + name + ".png")
+        if not target.exists() or target.read_bytes() != data:
+            target.write_bytes(data)
+        image.pop("mimeType", None)
+        image["uri"] = target.name
+        settings = {
+            "compress/mode": "2" if name.endswith(("_normal", "_rough")) else "0",
+            "compress/high_quality": "true",
+            # Keep normal XYZ and packed roughness/metallic RGB. Do not permit
+            # channel-dropping normal-map auto-detection in the custom shader.
+            "compress/normal_map": "2",
+            "compress/channel_pack": "0",
+            "mipmaps/generate": "true",
+            "process/size_limit": "0",
+            "detect_3d/compress_to": "0",
+        }
+        config = target.with_suffix(".png.import")
+        text = config.read_text() if config.exists() else '[remap]\n\nimporter="texture"\ntype="CompressedTexture2D"\n\n[params]\n'
+        for key, value in settings.items():
+            pattern = r"(?m)^" + re.escape(key) + r"=.*$"
+            if re.search(pattern, text):
+                text = re.sub(pattern, key + "=" + value, text)
+            else:
+                text += "\n" + key + "=" + value + "\n"
+        if not config.exists() or config.read_text() != text:
+            config.write_text(text)
+
 
 def apply():
     original = (CITY / "district.glb").read_bytes()
@@ -29,6 +75,7 @@ def apply():
     size = struct.unpack_from("<I", original, 12)[0]
     doc = json.loads(original[20:20+size])
     binary = bytearray(original[28+size:])
+    prepare_textures(doc, binary)
     offset = 0
     for mesh in doc["meshes"]:
         for primitive in mesh["primitives"]:

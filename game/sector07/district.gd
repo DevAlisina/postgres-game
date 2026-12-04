@@ -16,6 +16,13 @@ var wet_materials: Dictionary = {}
 var baked_materials: Dictionary = {}
 var optimized_materials: Dictionary = {}
 var city_surfaces: Array[Dictionary] = []
+var culled_materials: Dictionary = {}
+var culled_shader := Shader.new()
+var city_occluders := Node3D.new()
+var backface_enabled := true
+# Ground and opaque, exterior-facing solid masonry/glazing. Leave open roofs,
+# cable/foliage, signage, fans and other two-sided props untouched.
+const SAFE_CULL_MATERIALS := ["asphalt_wet", "paving_wet", "brick", "concrete", "glass", "glasslit"]
 const CITY_LAYER := 2
 const DYNAMIC_LAYER := 1
 var dynamic_light_budget := 4
@@ -56,7 +63,9 @@ func apply_android_render_profile() -> void:
 func _ready() -> void:
 	if not OS.is_debug_build():
 		get_tree().quit_on_go_back = true
+	culled_shader.code = OptimizedSurface.code.replace("cull_disabled", "cull_back")
 	apply_city_materials($Sector07Geometry)
+	create_city_occluders()
 	Settings.new().apply(self)
 	create_collision()
 	player.position = LAYOUT.spawn
@@ -110,15 +119,19 @@ func apply_city_materials(node: Node) -> void:
 			var legacy := instance.get_surface_override_material(index) as ShaderMaterial
 			if not optimized_materials.has(legacy):
 				optimized_materials[legacy] = make_optimized_material(original)
-			city_surfaces.append({"mesh": instance, "index": index, "material": legacy, "optimized": optimized_materials[legacy]})
-			instance.set_surface_override_material(index, optimized_materials[legacy])
+			var optimized: ShaderMaterial = optimized_materials[legacy]
+			if material_name.split("_emissive_")[0] in SAFE_CULL_MATERIALS and not culled_materials.has(legacy):
+				culled_materials[legacy] = make_optimized_material(original, culled_shader)
+			city_surfaces.append({"mesh": instance, "index": index, "material": legacy, "optimized": optimized,
+				"culled": culled_materials.get(legacy, optimized)})
+			instance.set_surface_override_material(index, optimized)
 	for child in node.get_children():
 		apply_city_materials(child)
 
-func make_optimized_material(original: StandardMaterial3D) -> ShaderMaterial:
+func make_optimized_material(original: StandardMaterial3D, shader: Shader = OptimizedSurface) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.resource_name = original.resource_name + "_optimized"
-	material.shader = OptimizedSurface
+	material.shader = shader
 	var name_lower := original.resource_name.to_lower()
 	var wet := "asphalt_wet" in name_lower or "paving_wet" in name_lower
 	var glossy := wet or (original.roughness < 0.55 and not original.emission_enabled)
@@ -145,8 +158,7 @@ func make_optimized_material(original: StandardMaterial3D) -> ShaderMaterial:
 # Only debug benchmark's legacy reference enables the old city light loop.
 func set_legacy_lighting(enabled: bool) -> void:
 	legacy_lighting = enabled
-	for surface in city_surfaces:
-		surface.mesh.set_surface_override_material(surface.index, surface.material if enabled else surface.optimized)
+	refresh_city_surfaces()
 	for light in $DistrictLights.get_children():
 		light.light_cull_mask = (CITY_LAYER | DYNAMIC_LAYER) if enabled else DYNAMIC_LAYER
 		light.visible = true
@@ -155,6 +167,36 @@ func set_legacy_lighting(enabled: bool) -> void:
 	$StreetReflectionNorth.visible = enabled
 	if not enabled:
 		update_dynamic_lights(player.global_position if player.is_inside_tree() else LAYOUT.spawn)
+
+# Layout.blocks is generated from the exact solid box used for each building.
+# Use strictly inset boxes, never silhouettes or props which can contain holes.
+func create_city_occluders() -> void:
+	city_occluders.name = "CityOccluders"
+	add_child(city_occluders)
+	for block in LAYOUT.blocks:
+		var height: float = block[4] * 2.85
+		if block[2] <= 2.0 or block[3] <= 2.0 or height <= 2.0:
+			continue
+		var instance := OccluderInstance3D.new()
+		var box := BoxOccluder3D.new()
+		box.size = Vector3(block[2] - 2.0, height - 2.0, block[3] - 2.0)
+		instance.occluder = box
+		instance.position = Vector3(block[0], height * 0.5, block[1])
+		city_occluders.add_child(instance)
+
+func refresh_city_surfaces() -> void:
+	for surface in city_surfaces:
+		var material: Material = surface.material if legacy_lighting else (surface.culled if backface_enabled else surface.optimized)
+		surface.mesh.set_surface_override_material(surface.index, material)
+
+func apply_geometry_settings(occlusion: bool, lod_threshold: float, backface: bool) -> void:
+	get_viewport().use_occlusion_culling = occlusion
+	get_viewport().mesh_lod_threshold = lod_threshold
+	city_occluders.visible = occlusion
+	if backface_enabled != backface:
+		backface_enabled = backface
+		if not legacy_lighting:
+			refresh_city_surfaces()
 
 func update_dynamic_lights(center: Vector3) -> void:
 	if legacy_lighting:
