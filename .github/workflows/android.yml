@@ -116,10 +116,29 @@ jobs:
           printf 'Packaged native ABIs: %s\n' "$abis"
           test "$abis" = "arm64-v8a"
 
+      - name: Compress and verify signed APK
+        run: |
+          if ! command -v 7z >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y p7zip-full
+          fi
+          cd build
+          7z a -t7z -mx=7 -m0=lzma2 -md=256m -mmt=2 -ms=on postgres-game.7z postgres-game.apk
+          7z t postgres-game.7z
+
+          # Verify the extracted APK is identical to the signed original.
+          extracted="$(mktemp -d)"
+          trap 'rm -rf "$extracted"' EXIT
+          7z x -y "-o$extracted" postgres-game.7z
+          cmp postgres-game.apk "$extracted/postgres-game.apk"
+          sha256sum postgres-game.apk postgres-game.7z > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          ls -lh postgres-game.apk postgres-game.7z SHA256SUMS.txt
+
       - name: Publish GitHub prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "android-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" build/postgres-game.apk \
+          gh release create "android-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" build/postgres-game.apk build/postgres-game.7z build/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --prerelease --title "Android preview ${GITHUB_RUN_NUMBER}" \
-            --notes "Debug-signed ARM64 APK for Android 10+ (Vulkan). Uninstall a previous CI build before updating. Source commit: $GITHUB_SHA"
+            --notes "Debug-signed ARM64 APK for Android 10+ (Vulkan). For a smaller download, extract postgres-game.7z and install the unchanged APK. SHA256SUMS.txt verifies both downloads. Uninstall a previous CI build before updating. Source commit: $GITHUB_SHA"
