@@ -205,6 +205,8 @@ func update_dynamic_lights(center: Vector3) -> void:
 	lights.sort_custom(func(a: Node3D, b: Node3D): return a.global_position.distance_squared_to(center) < b.global_position.distance_squared_to(center))
 	for i in range(lights.size()):
 		lights[i].visible = i < dynamic_light_budget
+	var count := mini(2, mini(lights.size(), dynamic_light_budget))
+	player.avatar.update_lighting($NightAtmosphere.environment, $SoftMoonlight, lights.slice(0, count))
 
 func _process(delta: float) -> void:
 	light_refresh += delta

@@ -38,12 +38,17 @@ func _draw() -> void:
 	if player.move_finger != -1:
 		draw_circle(player.stick_origin, 62.0, Color(0.04, 0.08, 0.1, 0.62), true, -1.0, true)
 		draw_arc(player.stick_origin, 62.0, 0, TAU, 48, Color(1, 1, 1, 0.55), 2.0, true)
-		draw_circle(player.stick_origin + player.stick_offset, 20.0, Color(1, 1, 1, 0.64), true, -1.0, true)
+		var sprint_color := Color("#d5b573") if player.sprinting else Color(1, 1, 1, 0.64)
+		# Forward sprint activation arc; the ring does not consume touches.
+		var angle := acos(player.RUN_FORWARD_CONE)
+		draw_arc(player.stick_origin, player.STICK_RADIUS * player.RUN_ENTER,
+			-PI / 2.0 - angle, -PI / 2.0 + angle, 24, sprint_color, 2.0, true)
+		draw_circle(player.stick_origin + player.stick_offset, 20.0, sprint_color, true, -1.0, true)
 	if OS.has_feature("mobile") or player.touch_seen:
 		if not player.touch_seen:
-			hint(screen, "Left drag: move    /    Right drag: look")
+			hint(screen, "Left drag: walk / outer forward: run    /    Right drag: look")
 	elif not player.mouse_captured:
-		hint(screen, "Click to look    /    WASD to move    /    Esc to release mouse")
+		hint(screen, "Click to look    /    WASD walk / Shift + W run    /    Esc settings")
 
 func hint(screen: Vector2, message: String) -> void:
 	var font := ThemeDB.fallback_font

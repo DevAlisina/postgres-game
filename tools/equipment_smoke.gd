@@ -12,7 +12,12 @@ func verify() -> void:
 	root.add_child(hud)
 	await process_frame
 	assert(p.equipment.art != null)
-	assert(p.equipment.get_parent() == p.workwear.skeleton.get_node("hand_R_visual"))
+	assert(p.avatar.equipment_bone >= 0)
+	p.set_character_quality(0)
+	assert(p.avatar.quality == 0)
+	assert(p.equipment.get_parent() == p.avatar.equipment_anchor)
+	assert(p.avatar.equipment_bone >= 0)
+	assert(p.equipment.get_parent() == p.avatar.equipment_anchor)
 	assert(not p.equipment.inspecting)
 	var touch := InputEventScreenTouch.new()
 	touch.index = 2
@@ -28,6 +33,6 @@ func verify() -> void:
 	assert(p.equipment.inspection_angle > angle)
 	p._input(touch)
 	assert(not p.equipment.inspecting)
-	assert(p.equipment.get_parent() == p.workwear.skeleton.get_node("hand_R_visual"))
+	assert(p.equipment.get_parent() == p.avatar.equipment_anchor)
 	print("PASS: asset, bone attachment, inspection display, touch without camera drag")
 	quit()

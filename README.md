@@ -2,7 +2,7 @@
 
 First-person 3D Android prototype in Godot 4.7.2. The former loading yard, warehouse, service annex and bunker have been replaced by Sector 07: a 50 × 50 metre retro-industrial night district, with 25 geometry chunks, 16 coloured street lights, fog, glow, baked direct/indirect illumination, contact occlusion, emissive spill and precomputed environment reflections.
 
-Open `project.godot` in Godot and run `game/sector07/district.tscn`. The district geometry, world environment and lights are visible and editable in the editor. The player, HUD, ground and simplified collision bodies are attached at runtime. On desktop, click to capture the mouse, use WASD to move, and press Esc to open/close the debug menu in debug builds. On Android, drag the left half of the screen to move and the right half to look around. The system Back event opens/closes Debug Settings in debug builds.
+Open `project.godot` in Godot and run `game/sector07/district.tscn`. The district geometry, world environment and lights are visible and editable in the editor. The player, HUD, ground and simplified collision bodies are attached at runtime. On desktop, click to capture the mouse, use WASD to walk, Shift + forward to sprint, and press Esc to open/close the debug menu in debug builds. On Android, drag the left half of the screen to move and the right half to look around. Push the movement stick into the forward outer arc to sprint; retreat from the outer arc to resume walking. The system Back event opens/closes Debug Settings in debug builds.
 
 ## Android builds
 
@@ -182,3 +182,16 @@ godot --path /tmp/light-mrp --editor
 ```
 
 For a bug report, include the minimal project, engine version, actual renderer, GPU/driver information and both internal and Android screenshots.
+
+
+### V08 Explorer character (experimental branch)
+
+The first-person body is now the articulated POSTGRES Explorer from the V08 Character Studio, not the procedural workwear proxy. The original high-poly model remains in Character Studio. The game uses three offline decimated, atlas-batched versions with the same 52-bone rig. See [character integration and reproducibility](docs/engineering/character-v08.md).
+
+* Potato/Low: 17,522 triangles (11,374 body), two 1024px atlas textures.
+* Medium: 35,247 triangles (21,747 body), two 2048px atlas textures.
+* High/Ultra: 68,434 triangles (41,374 body), two 4096px atlas textures.
+* Debug Settings → Geometry → Character detail can override the preset independently.
+* Empty-handed walking, sprinting, idle and door reach use actual skinned animation. The camera excludes local head/hood geometry; looking down reveals the body.
+* Touch: sprint enters at 88% radial deflection within the forward cone and exits below 73%. Desktop: Shift + forward. Movement speeds 1.65 and 3.60 m/s.
+* Android CI already runs on every pushed branch; the experimental branch receives its own commit-targeted prerelease, using the same persistent signing key. Character assets are checked by `tools/character/smoke.gd`.

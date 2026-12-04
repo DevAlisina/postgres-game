@@ -59,6 +59,7 @@ func toggle_menu() -> void:
 		district.player.move_finger = -1
 		district.player.look_finger = -1
 		district.player.stick_offset = Vector2.ZERO
+		district.player.sprinting = false
 		district.player.use_queued = false
 		district.player.mouse_captured = false
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -117,12 +118,6 @@ func build_menu() -> void:
 	scroll.add_child(column)
 	section("DIAGNOSTICS")
 	toggle("overlay","Performance overlay")
-	var carry_preview := CheckButton.new()
-	row("Neutral carry pose preview").add_child(carry_preview)
-	carry_preview.button_pressed = district.player.workwear.carry_pose_enabled
-	carry_preview.toggled.connect(func(enabled: bool):
-		district.player.workwear.set_carry_pose(enabled)
-	)
 	var start := Button.new()
 	start.text = "Start geometry benchmark (24 tests)"
 	start.pressed.connect(func(): start_benchmark(false, true))
@@ -160,6 +155,8 @@ func build_menu() -> void:
 	choice("fps","Frame limit",["Unlimited","30 FPS","60 FPS","90 FPS"],[0,30,60,90])
 	toggle("vsync","VSync")
 	section("GEOMETRY")
+	choice("character_quality","Character detail",["Low","Medium","High"],[0,1,2])
+	toggle("character_fast_lighting","Fast character lighting (A/B)")
 	toggle("occlusion","Occlusion culling")
 	choice("lod_threshold","Mesh LOD (pixel error)",["Off","0.5 px","1 px","1.5 px","2.5 px","4 px"],[0.0,0.5,1.0,1.5,2.5,4.0])
 	toggle("backface","Safe backface culling")
@@ -295,4 +292,3 @@ func finish_benchmark(result: Dictionary) -> void:
 		benchmark_result.text = "%s (%d stages).\nSaved: %s" % [state, result.stages, result.location]
 	else:
 		benchmark_result.text = "%s. Downloads export failed.\nPrivate report: %s" % [state, result.location]
-
