@@ -7,6 +7,7 @@ on:
       - 'game/equipment/**'
       - 'project.godot'
       - 'tools/character/render_idle.gd'
+      - 'tools/character/audit_joint_limits.gd'
       - '.github/workflows/city-preview.yml'
   workflow_dispatch:
 
@@ -46,9 +47,12 @@ jobs:
           preview="$RUNNER_TEMP/character-project"
           mkdir -p "$preview/game" "$preview/tools/character"
           cp -a game/character game/equipment "$preview/game/"
-          cp tools/character/render_idle.gd "$preview/tools/character/"
+          cp tools/character/render_idle.gd tools/character/audit_joint_limits.gd "$preview/tools/character/"
           printf '%s\n' 'config_version=5' '[application]' 'config/name="Character Preview"' '[physics]' 'common/physics_interpolation=true' '[rendering]' 'renderer/rendering_method="mobile"' > "$preview/project.godot"
           godot --headless --path "$preview" --editor --import
+
+      - name: Validate avatar joint control
+        run: godot --headless --path "$RUNNER_TEMP/character-project" --script tools/character/audit_joint_limits.gd
 
       - name: Render a single character idle image
         shell: bash
