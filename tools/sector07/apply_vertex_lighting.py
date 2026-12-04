@@ -21,6 +21,11 @@ def apply():
     if emissive_digest != digest:
         raise RuntimeError("District geometry changed; rebake emissive lighting.")
     emissive = zlib.decompress(base64.b64decode(emissive_encoded, validate=True))
+    direct_header, direct_encoded = (CITY / "direct_lighting.b64").read_text().splitlines()
+    scene_digest = hashlib.sha256((CITY / "district.tscn").read_text().encode()).hexdigest()
+    if direct_header != digest+" "+scene_digest:
+        raise RuntimeError("District geometry or light scene changed; rebake direct lighting.")
+    direct = zlib.decompress(base64.b64decode(direct_encoded, validate=True))
     size = struct.unpack_from("<I", original, 12)[0]
     doc = json.loads(original[20:20+size])
     binary = bytearray(original[28+size:])
@@ -54,7 +59,22 @@ def apply():
                 binary.extend(padded)
                 primitive["attributes"][f"TEXCOORD_{channel}"] = len(doc["accessors"])
                 doc["accessors"].append({"bufferView":view,"componentType":5121,"normalized":True,"count":count,"type":"VEC2"})
-    assert offset == len(baked) and offset//4*3 == len(emissive)
+            # TEXCOORD_4/5 -> CUSTOM1 (sqrt(direct RGB / 4) + moon visibility);
+            # TEXCOORD_6/7 -> CUSTOM2 (dominant light direction + sqrt(intensity / 4)).
+            chunk = direct[(offset//4-count)*8:offset//4*8]
+            assert len(chunk) == count*8
+            for channel in range(4,8):
+                start = (channel-4)*2
+                packed = bytearray(count*4)
+                packed[0::4] = chunk[start::8]
+                packed[1::4] = chunk[start+1::8]
+                while len(binary)%4: binary.append(0)
+                view = len(doc["bufferViews"])
+                doc["bufferViews"].append({"buffer":0,"byteOffset":len(binary),"byteLength":len(packed),"target":34962,"byteStride":4})
+                binary.extend(packed)
+                primitive["attributes"][f"TEXCOORD_{channel}"] = len(doc["accessors"])
+                doc["accessors"].append({"bufferView":view,"componentType":5121,"normalized":True,"count":count,"type":"VEC2"})
+    assert offset == len(baked) and offset//4*3 == len(emissive) and offset//4*8 == len(direct)
     while len(binary)%4: binary.append(0)
     doc["buffers"][0]["byteLength"]=len(binary)
     encoded=json.dumps(doc,separators=(",",":")).encode()

@@ -6,7 +6,7 @@ const Settings = preload("res://game/debug/render_settings.gd")
 const LAYOUT = preload("res://game/sector07/layout.tres")
 const WARMUP_SECONDS := 4.0
 const SAMPLE_SECONDS := 8.0
-const STAGES := [
+const LEGACY_STAGES := [
 	["baseline", "Reference"],
 	["lights_off", "Local lights off"],
 	["shadows_off", "Shadows off"],
@@ -21,6 +21,20 @@ const STAGES := [
 	["unshaded", "Simple textured unshaded materials"],
 	["combined", "Combined diagnostic reductions"],
 	["baseline_repeat", "Reference repeat"],
+]
+
+const OPTIMIZED_STAGES := [
+	["legacy_reference", "Previous real-time lighting (native)"],
+	["baseline", "Optimized Medium (native)"],
+	["highlights_only", "Baked light + highlights only"],
+	["reflections_off", "Baked light without highlights/reflections"],
+	["normal_off", "Baked light without normal maps"],
+	["dynamic_off", "Baked light without dynamic object lamps"],
+	["profile_potato", "Potato preset (50%)"],
+	["profile_low", "Low preset (75%)"],
+	["profile_high", "High preset (native)"],
+	["profile_ultra", "Ultra preset (native)"],
+	["baseline_repeat", "Optimized Medium repeat (native)"],
 ]
 
 signal progress(message: String)
@@ -57,11 +71,8 @@ func capture() -> void:
 	variants.clear()
 	shader_variants.clear()
 	saved_visibility.clear()
-	for mesh in district.get_node("Sector07Geometry").find_children("*", "MeshInstance3D", true, false):
-		for i in range(mesh.mesh.get_surface_count()):
-			var mat = mesh.get_surface_override_material(i)
-			if mat is ShaderMaterial:
-				surfaces.append({"mesh": mesh, "index": i, "material": mat})
+	for surface in district.city_surfaces:
+		surfaces.append(surface)
 	for node in district.get_node("DistrictLights").get_children():
 		saved_visibility[node] = node.visible
 	for node in district.find_children("*", "ReflectionProbe", true, false):
@@ -137,15 +148,33 @@ func variant(original: ShaderMaterial, stage: String) -> Material:
 	variants[key] = copy
 	return copy
 
-func apply_stage(stage: String) -> void:
+func apply_stage(stage: String, legacy_suite: bool = false) -> void:
+	if not legacy_suite and stage != "legacy_reference":
+		district.set_legacy_lighting(false)
+		settings.values = Settings.DEFAULTS.duplicate()
+		if stage.begins_with("profile_"):
+			settings.select_profile(stage.trim_prefix("profile_"))
+		if stage == "highlights_only": settings.values.reflection_quality = 1
+		if stage == "reflections_off": settings.values.reflection_quality = 0
+		if stage == "normal_off": settings.values.normal_detail = false
+		if stage == "dynamic_off": settings.values.dynamic_lights = 0
+		settings.values.vsync = false
+		settings.values.fps = 0
+		settings.apply(district)
+		district.update_dynamic_lights(camera.global_position)
+		viewport.use_occlusion_culling = false
+		occluders.hide()
+		return
+	district.set_legacy_lighting(true)
 	settings.values = Settings.DEFAULTS.duplicate()
 	settings.values.vsync = false
 	settings.values.fps = 0
+	settings.values.shadows = 1
 	if stage in ["shadows_off", "combined"]:
 		settings.values.shadows = 0
 	settings.apply(district)
 	for node in saved_visibility:
-		node.visible = saved_visibility[node]
+		node.visible = true
 		if node is Light3D and stage in ["lights_off", "combined"]:
 			node.visible = false
 		if node is ReflectionProbe and stage in ["probes_off", "combined"]:
@@ -159,10 +188,7 @@ func apply_stage(stage: String) -> void:
 		entry.mesh.set_surface_override_material(entry.index, mat)
 
 func restore() -> void:
-	for entry in surfaces:
-		entry.mesh.set_surface_override_material(entry.index, entry.material)
-	for node in saved_visibility:
-		node.visible = saved_visibility[node]
+	district.set_legacy_lighting(false)
 	viewport.use_occlusion_culling = saved_occlusion
 	occluders.queue_free()
 	district.player.camera.make_current()
@@ -220,7 +246,7 @@ func measure() -> Dictionary:
 		"frame_ms": frame_stats, "cpu_render_ms": summarize(cpu), "gpu_render_ms": summarize(gpu),
 		"draw_calls": summarize(draws), "primitives": summarize(primitives), "video_memory_mib": summarize(memory)}
 
-func run() -> void:
+func run(legacy_suite: bool = false) -> void:
 	if active: return
 	active = true
 	cancel_requested = false
@@ -237,7 +263,8 @@ func run() -> void:
 		{"id": "player_view", "transform": current},
 		{"id": "central_avenue", "transform": Transform3D(Basis.from_euler(Vector3(deg_to_rad(5.0), deg_to_rad(-9.0), 0)), Vector3(-2.4, 1.75, 9.0))},
 	]
-	var report := {"schema": 1, "started": Time.get_datetime_string_from_system(true),
+	var stages := LEGACY_STAGES if legacy_suite else OPTIMIZED_STAGES
+	var report := {"schema": 2, "suite": "legacy" if legacy_suite else "optimized", "lighting": "vertex_direct_baked_v1", "started": Time.get_datetime_string_from_system(true),
 		"engine": Engine.get_version_info(), "os": OS.get_name(), "os_version": OS.get_version(),
 		"device": OS.get_model_name(), "processor": OS.get_processor_name(), "renderer": RenderingServer.get_current_rendering_method(),
 		"gpu": RenderingServer.get_video_adapter_name(), "api": RenderingServer.get_video_adapter_api_version(),
@@ -250,13 +277,16 @@ func run() -> void:
 	var step := 0
 	for view in views:
 		camera.global_transform = view.transform
-		for stage in STAGES:
+		for stage in stages:
 			if cancel_requested: break
 			step += 1
-			progress.emit("Benchmark running  %d/%d\n%s / %s" % [step, STAGES.size()*views.size(), view.id, stage[1]])
-			apply_stage(stage[0])
+			progress.emit("Benchmark running  %d/%d\n%s / %s" % [step, stages.size()*views.size(), view.id, stage[1]])
+			apply_stage(stage[0], legacy_suite)
 			var result := await measure()
 			result["stage"] = stage[0]
+			result["settings"] = settings.values.duplicate()
+			result["resolution"] = str(Vector2i(Vector2(viewport.get_texture().get_size()) * viewport.scaling_3d_scale))
+			result["legacy_lighting"] = district.legacy_lighting
 			result["view"] = view.id
 			result["camera_position"] = str(camera.global_position)
 			result["camera_basis"] = str(camera.global_basis)

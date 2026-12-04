@@ -1,6 +1,6 @@
 # Postgres Game — Sector 07
 
-First-person 3D Android prototype in Godot 4.7.2. The former loading yard, warehouse, service annex and bunker have been replaced by Sector 07: a 50 × 50 metre retro-industrial night district, with 25 geometry chunks, 16 coloured street lights, fog, glow, reflection probes, baked ambient occlusion and indirect lighting and a custom wet-surface shader.
+First-person 3D Android prototype in Godot 4.7.2. The former loading yard, warehouse, service annex and bunker have been replaced by Sector 07: a 50 × 50 metre retro-industrial night district, with 25 geometry chunks, 16 coloured street lights, fog, glow, baked direct/indirect illumination, contact occlusion, emissive spill and precomputed environment reflections.
 
 Open `project.godot` in Godot and run `game/sector07/district.tscn`. The district geometry, world environment and lights are visible and editable in the editor. The player, HUD, ground and simplified collision bodies are attached at runtime. On desktop, click to capture the mouse, use WASD to move, and press Esc to open/close the debug menu in debug builds. On Android, drag the left half of the screen to move and the right half to look around. The system Back event opens/closes Debug Settings in debug builds.
 
@@ -8,13 +8,33 @@ Open `project.godot` in Godot and run `game/sector07/district.tscn`. The distric
 
 Every branch push runs the Android APK workflow (Godot 4.7.2, API 36 target). Mobile (Vulkan) is selected for desktop and Android. Minimum Android is 10 (API 29), with Vulkan-capable hardware; the advanced effects are GPU intensive. Preview APKs include only ARM64 (arm64-v8a) native libraries to reduce download size; 32-bit and x86 devices are not supported by these builds. Each CI build uses a fresh debug signing key; uninstall a previous CI APK before updating. Releases also include a byte-verified 7z archive (LZMA2 Ultra, 256 MiB dictionary, 273 fast bytes, 256 match finder cycles) and SHA256SUMS.txt.
 
-The production renderer is Mobile (Vulkan), following the isolated light diagnostics on Redmi 12C (Mali-G52 MC2): all 15 Mobile tests passed, while Forward+ local lights corrupted the frame ([Godot issue #126079](https://github.com/godotengine/godot/issues/126079)). The game retains the city geometry, all 16 coloured local lights, directional moonlight, emissive signs, wet materials, depth/height fog, tone mapping and glow. Two static reflection probes replace screen-space reflections. Forward+-only screen-space GI/AO and volumetric fog are disabled. Android now renders at native display resolution (canvas_items, 1.0 3D scale), with a shorter moon shadow distance and only two nearby local shadow casters by default. Debug Settings provides live resolution, antialiasing, frame pacing controls (FPS cap and VSync), shadows, atmosphere, wetness and emissive spill, plus an optional performance overlay. See [the engineering report](docs/engineering/mali-rendering-investigation.md).
+The production renderer remains **Mobile (Vulkan)** only, following the isolated light diagnostics on Redmi 12C (Mali-G52 MC2): all 15 Mobile tests passed, while Forward+ local lights corrupted the frame ([Godot issue #126079](https://github.com/godotengine/godot/issues/126079)). See [the engineering report](docs/engineering/mali-rendering-investigation.md).
 
-Static indirect illumination and contact AO are precomputed offline into vertex colors stored in a compressed checked-in payload (vertex_lighting.b64) using Blender's CPU BVH: eight visibility-tested hemisphere samples, one approximate diffuse bounce from fixed street lights, and contact occlusion. This is a compact vertex bake (not Godot LightmapGI or a texture lightmap); it uses an approximate neutral surface reflectance and has limited detail on large triangles. The city shaders consume baked RGB irradiance and alpha occlusion while preserving real-time direct light, texture/normal maps, and emission. Separate emissive surface irradiance is stored in emissive_lighting.b64 and contributes local direct and approximate bounced light from existing glowing surfaces, without creating extra live lights. Before opening the project locally, run `python3 tools/sector07/apply_vertex_lighting.py` to reconstruct district_baked.glb (CI does this automatically). No GPU or Blender is needed for normal builds. Regenerate the lighting after editing the city geometry or lamp positions/energy:
+Static city surfaces now use an optimized unshaded spatial shader that reconstructs the existing 16 street lamps, directional moonlight, ambient occlusion, diffuse bounce and emissive spill from offline vertex data. It avoids evaluating the engine's per-pixel local light loop. A single approximate view-dependent specular lobe and two offline HDR-encoded environment maps replace expensive per-lamp highlights and runtime reflection probe captures on glossy/wet surfaces. Fog, glow, emission and the existing wetness pattern are retained. The old shaders and probes remain available exclusively for debug benchmark comparisons, not as an alternative renderer. The bake is approximate: large triangles, glossy highlights and reflection parallax may differ from the real-time version. Dynamic actors use a separate light layer with a budget of nearby live lamps.
+
+### Graphics presets (debug APK)
+
+Open Debug Settings with Android Back (button or gesture), or desktop Escape. Select a preset or adjust its settings individually; the selector shows Custom when preset-controlled values differ. Atmosphere, wetness, emissive spill, FPS cap and overlay preferences remain independent.
+
+| Preset | 3D scale | 3D MSAA | Normal detail | Reflection | Nearby live lamps | Dynamic shadows |
+| --- | --- | --- | --- | --- | --- | --- |
+| Potato | 50% | Off | Off | Off | 0 | Off |
+| Low | 75% | Off | Off | Highlights only | 2 | Off |
+| Medium (default) | 100% native | 2x | On | One baked map | 4 | Off |
+| High | 100% native | 4x | On | Blended baked maps | 8 | Selected |
+| Ultra | 100% native | 8x | On | Blended baked maps | 16 | All |
+
+All presets keep static diffuse lighting, including emissive spill. Only Potato disables glow. Render scale changes 3D resolution, not the UI. These are quality settings rather than measured FPS guarantees.
+
+### Rebuilding lighting
+
+The three compressed vertex payloads (vertex_lighting.b64, emissive_lighting.b64, direct_lighting.b64) hold approximate bounce/AO, emissive irradiance, and direct light/dominant lamp direction respectively. Two 384 × 192 offline reflection maps hold encoded HDR radiance. The original GLB is unchanged. The direct-light bake preserves the two selected local shadow casters and moon visibility. This is not a texture lightmap or Godot LightmapGI. Before opening the project locally, run the assembly command (CI does this automatically; no Blender/GPU needed for normal builds). Regenerate the baking data after geometry, fixed lighting or material edits:
 
 ```sh
 blender -b -t 4 --python tools/sector07/bake_vertex_lighting.py
 blender -b -t 4 --python tools/sector07/bake_emissive_lighting.py
+blender -b -t 4 --python tools/sector07/bake_direct_lighting.py
+blender -b -t 4 --python tools/sector07/bake_reflections.py
 python3 tools/sector07/apply_vertex_lighting.py
 ```
 
@@ -22,9 +42,11 @@ The original diagnostic stages retain their pre-change city configuration; the f
 
 ### On-device render benchmark (debug APK)
 
-Open Debug Settings with Android Back or desktop Esc, then select **Start render benchmark**. The benchmark freezes gameplay and tests the current camera view plus a fixed central avenue view, at native 3D resolution with the default lighting/AA settings and uncapped FPS (VSync requested off). It performs 14 stages per view, including a repeated reference for thermal drift; allow roughly six minutes. Each stage warms up for four seconds and samples for eight seconds. Keep the app foregrounded; backgrounding cancels the run. Cancel saves the partial report. The original camera, materials, light/probe visibility and user settings are restored at completion.
+Open Debug Settings with Android Back or desktop Esc, then select **Start render benchmark**. The benchmark freezes gameplay and tests the current camera view and a fixed central avenue view. It runs **22 stages** (roughly five minutes), comparing the old native-resolution real-time lighting against optimized Medium, isolated highlight/reflection/normal-map/dynamic-light changes, Potato/Low/High/Ultra, and a repeated Medium reference. Each stage warms up for four seconds and samples for eight seconds; FPS is uncapped and VSync requested off. The report includes the effective per-stage configuration and render resolution.
 
-Stages isolate local lights, shadows, reflection probes, procedural wet noise, normal maps, metallic/specular, baked shader work, backface culling, experimental interior-box occluders, simple lit and unshaded materials, and combined reductions. These changes are **diagnostic only** and may temporarily alter appearance. Box occluders are not production-validated. The report records frame-time mean/p50/p95/p99, average FPS, CPU/GPU render timing (count zero if unavailable), draws, primitives and video memory, with device and camera metadata.
+**Legacy light diagnostics (28 tests)** preserves the earlier 14-stage-per-view suite: local lights, shadows, probes, wet noise, normal maps, metallic/specular, baked shader work, backface culling, experimental interior-box occluders, simple lit/unshaded and combined reductions. These tests temporarily restore the old lighting on the same Mobile renderer. Box occluders are not production-validated.
+
+Keep the app foregrounded; backgrounding cancels the run. Cancel saves the partial report. Original camera, optimized materials and user settings are restored on completion or cancel. Reports contain frame-time mean/p50/p95/p99, average FPS, CPU/GPU render timing (count zero if unavailable), draws, primitives, video memory, and device/camera metadata.
 
 On Android 10+, reports are exported via MediaStore to **Download/PostgresGame/benchmark-*.json** without broad storage permission. A private copy is retained if public export fails; the menu displays the actual outcome. For a debug APK the private copy can also be retrieved via ADB, for example:
 

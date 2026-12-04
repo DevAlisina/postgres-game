@@ -5,11 +5,22 @@ const HUD = preload("res://game/hud.gd")
 const DebugMenu = preload("res://game/debug/debug_menu.gd")
 const WetSurface = preload("res://game/sector07/wet_surface.gdshader")
 const BakedSurface = preload("res://game/sector07/baked_surface.gdshader")
+const OptimizedSurface = preload("res://game/sector07/optimized_surface.gdshader")
+const ReflectionSouth = preload("res://game/sector07/reflection_south.png")
+const ReflectionNorth = preload("res://game/sector07/reflection_north.png")
+const Settings = preload("res://game/debug/render_settings.gd")
 const LAYOUT = preload("res://game/sector07/layout.tres")
 
 var player := Player.new()
 var wet_materials: Dictionary = {}
 var baked_materials: Dictionary = {}
+var optimized_materials: Dictionary = {}
+var city_surfaces: Array[Dictionary] = []
+const CITY_LAYER := 2
+const DYNAMIC_LAYER := 1
+var dynamic_light_budget := 4
+var legacy_lighting := false
+var light_refresh := 0.0
 
 func _enter_tree() -> void:
 	# Mobile is the production renderer on desktop and Android.
@@ -46,10 +57,12 @@ func _ready() -> void:
 	if not OS.is_debug_build():
 		get_tree().quit_on_go_back = true
 	apply_city_materials($Sector07Geometry)
+	Settings.new().apply(self)
 	create_collision()
 	player.position = LAYOUT.spawn
 	player.rotation.y = 0.025
 	add_child(player)
+	set_legacy_lighting(false)
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
 	var hud := HUD.new()
@@ -76,9 +89,10 @@ func apply_city_materials(node: Node) -> void:
 			var original := instance.mesh.surface_get_material(index) as StandardMaterial3D
 			if original == null:
 				continue
-			if not (instance.mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_COLOR) or not (instance.mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_CUSTOM0):
+			if not (instance.mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_COLOR) or not (instance.mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_CUSTOM0) or not (instance.mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_CUSTOM1) or not (instance.mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_CUSTOM2):
 				push_error("City mesh is missing baked vertex lighting: " + str(instance.name))
 				continue
+			instance.layers = CITY_LAYER
 			var material_name := original.resource_name.to_lower()
 			if "asphalt_wet" in material_name or "paving_wet" in material_name:
 				if not wet_materials.has(material_name):
@@ -93,8 +107,69 @@ func apply_city_materials(node: Node) -> void:
 				if not baked_materials.has(original):
 					baked_materials[original] = make_baked_material(original)
 				instance.set_surface_override_material(index, baked_materials[original])
+			var legacy := instance.get_surface_override_material(index) as ShaderMaterial
+			if not optimized_materials.has(legacy):
+				optimized_materials[legacy] = make_optimized_material(original)
+			city_surfaces.append({"mesh": instance, "index": index, "material": legacy, "optimized": optimized_materials[legacy]})
+			instance.set_surface_override_material(index, optimized_materials[legacy])
 	for child in node.get_children():
 		apply_city_materials(child)
+
+func make_optimized_material(original: StandardMaterial3D) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.resource_name = original.resource_name + "_optimized"
+	material.shader = OptimizedSurface
+	var name_lower := original.resource_name.to_lower()
+	var wet := "asphalt_wet" in name_lower or "paving_wet" in name_lower
+	var glossy := wet or (original.roughness < 0.55 and not original.emission_enabled)
+	var parameters := {
+		"albedo_texture": original.albedo_texture,
+		"albedo_color": original.albedo_color,
+		"normal_texture": original.normal_texture,
+		"normal_strength": 0.68 if wet else (original.normal_scale if original.normal_enabled else 0.0),
+		"roughness_texture": original.roughness_texture,
+		"roughness_factor": original.roughness,
+		"has_roughness_texture": original.roughness_texture != null,
+		"metallic_factor": original.metallic,
+		"emission_texture": original.emission_texture,
+		"emission_color": original.emission,
+		"emission_energy": original.emission_energy_multiplier if original.emission_enabled else 0.0,
+		"wet_surface": wet, "glossy_surface": glossy,
+		"reflection_south": ReflectionSouth, "reflection_north": ReflectionNorth,
+	}
+	for parameter in parameters:
+		if parameters[parameter] != null:
+			material.set_shader_parameter(parameter, parameters[parameter])
+	return material
+
+# Only debug benchmark's legacy reference enables the old city light loop.
+func set_legacy_lighting(enabled: bool) -> void:
+	legacy_lighting = enabled
+	for surface in city_surfaces:
+		surface.mesh.set_surface_override_material(surface.index, surface.material if enabled else surface.optimized)
+	for light in $DistrictLights.get_children():
+		light.light_cull_mask = (CITY_LAYER | DYNAMIC_LAYER) if enabled else DYNAMIC_LAYER
+		light.visible = true
+	$SoftMoonlight.light_cull_mask = (CITY_LAYER | DYNAMIC_LAYER) if enabled else DYNAMIC_LAYER
+	$StreetReflectionSouth.visible = enabled
+	$StreetReflectionNorth.visible = enabled
+	if not enabled:
+		update_dynamic_lights(player.global_position if player.is_inside_tree() else LAYOUT.spawn)
+
+func update_dynamic_lights(center: Vector3) -> void:
+	if legacy_lighting:
+		return
+	var lights := $DistrictLights.get_children()
+	lights.sort_custom(func(a: Node3D, b: Node3D): return a.global_position.distance_squared_to(center) < b.global_position.distance_squared_to(center))
+	for i in range(lights.size()):
+		lights[i].visible = i < dynamic_light_budget
+
+func _process(delta: float) -> void:
+	light_refresh += delta
+	if light_refresh >= 0.25:
+		light_refresh = 0.0
+		update_dynamic_lights(player.global_position)
+
 
 func make_baked_material(original: StandardMaterial3D) -> ShaderMaterial:
 	var material := ShaderMaterial.new()

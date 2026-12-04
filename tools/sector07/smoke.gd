@@ -17,20 +17,31 @@ func verify() -> void:
 	assert(not scene.get_node("NightAtmosphere").environment.ssr_enabled)
 	assert(scene.get_node("NightAtmosphere").environment.glow_enabled)
 	assert(scene.baked_materials.size() > 0)
+	assert(scene.optimized_materials.size() > 0)
+	assert(scene.city_surfaces.size() == 514)
+	assert(not scene.legacy_lighting)
+	assert(not scene.get_node("StreetReflectionSouth").visible)
+	assert(scene.get_node("SoftMoonlight").light_cull_mask == scene.DYNAMIC_LAYER)
 	assert(scene.get_node("StreetReflectionSouth") is ReflectionProbe)
 	assert(scene.get_node("StreetReflectionNorth") is ReflectionProbe)
 	var surface_count := 0
 	var illuminated_vertices := 0
+	var direct_vertices := 0
 	for mesh in scene.get_node("Sector07Geometry").get_children():
 		for index in range(mesh.mesh.get_surface_count()):
 			assert(mesh.mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_COLOR)
 			assert(mesh.mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_CUSTOM0)
+			assert(mesh.mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_CUSTOM1)
+			assert(mesh.mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_CUSTOM2)
 			var data: PackedFloat32Array = mesh.mesh.surface_get_arrays(index)[Mesh.ARRAY_CUSTOM0]
 			for i in range(0,data.size(),4):
 				if data[i] + data[i+1] + data[i+2] > 0.0: illuminated_vertices += 1
-			assert(mesh.get_surface_override_material(index) is ShaderMaterial)
+			var direct: PackedFloat32Array = mesh.mesh.surface_get_arrays(index)[Mesh.ARRAY_CUSTOM1]
+			for i in range(0,direct.size(),4):
+				if direct[i] + direct[i+1] + direct[i+2] > 0.0: direct_vertices += 1
+			assert(mesh.get_surface_override_material(index).shader == scene.OptimizedSurface)
 			surface_count += 1
-	assert(surface_count > 0)
+	assert(surface_count > 0 and direct_vertices > 1000)
 	assert(illuminated_vertices > 1000, "Emissive spill must be present in imported mesh data")
 	assert(ProjectSettings.get_setting("rendering/renderer/rendering_method") == "mobile")
 	for i in range(45):
@@ -55,6 +66,14 @@ func verify() -> void:
 	assert(not menu.opened)
 	menu.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	assert(menu.opened and paused and menu.panel.visible)
+	for profile in menu.settings.PROFILES:
+		menu.settings.select_profile(profile)
+		menu.settings.apply(scene)
+		assert(menu.settings.current_profile() == profile)
+		assert(root.scaling_3d_scale == menu.settings.values.scale)
+		assert(scene.get_node("DistrictLights").get_children().filter(func(n): return n.visible).size() == menu.settings.values.dynamic_lights)
+	menu.settings.select_profile("medium")
+	menu.settings.apply(scene)
 	menu.change("scale", 0.75)
 	assert(is_equal_approx(root.scaling_3d_scale, 0.75))
 	menu.change("emissive_spill", 0.0)
@@ -84,10 +103,16 @@ func verify() -> void:
 	assert(is_equal_approx(root.scaling_3d_scale, 0.8))
 	assert(scene.player.camera.current)
 	assert(first_mesh.get_surface_override_material(0) == original_material)
-	assert(result.stages == 28 and not result.cancelled)
+	assert(result.stages == 22 and not result.cancelled)
 	assert(FileAccess.file_exists(result.location))
 	var report: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(result.location))
-	assert(report.results.size() == 28 and not report.cancelled)
+	assert(report.results.size() == 22 and not report.cancelled)
+	assert(report.results[0].legacy_lighting)
+	assert(not report.results[1].legacy_lighting)
+	assert(report.results[6].settings.scale == 0.5)
+	assert(report.results[7].settings.scale == 0.75)
+	assert(not scene.legacy_lighting)
+	assert(not scene.get_node("StreetReflectionSouth").visible)
 	for entry in report.results:
 		assert(entry.complete and entry.frame_ms.count > 0)
 	DirAccess.remove_absolute(result.location)
@@ -100,7 +125,7 @@ func verify() -> void:
 	DirAccess.remove_absolute(result.location)
 	menu.toggle_menu()
 	menu.overlay.set_active(false)
-	print("Benchmark: 28 stages, JSON report, cancellation and restoration OK.")
+	print("Benchmark: 22 comparison stages, all five profiles, JSON report, cancellation and restoration OK.")
 	# Avoid leaving test configuration in user storage.
 	DirAccess.remove_absolute(menu.settings.config_path)
 	print("Debug menu, live resolution, emission intensity, overlay and Back event OK.")

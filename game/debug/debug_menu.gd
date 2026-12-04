@@ -13,6 +13,8 @@ var benchmark_panel := PanelContainer.new()
 var benchmark_status := Label.new()
 var benchmark_cancel := Button.new()
 var benchmark_result := Label.new()
+var profile_control := OptionButton.new()
+const PROFILE_NAMES := ["potato", "low", "medium", "high", "ultra", "custom"]
 var controls: Dictionary = {}
 var column: VBoxContainer
 var opened := false
@@ -117,14 +119,30 @@ func build_menu() -> void:
 	toggle("overlay","Performance overlay")
 	var start := Button.new()
 	start.text = "Start render benchmark"
-	start.pressed.connect(start_benchmark)
+	start.pressed.connect(func(): start_benchmark(false))
 	column.add_child(start)
+	var legacy := Button.new()
+	legacy.text = "Legacy light diagnostics (28 tests)"
+	legacy.pressed.connect(func(): start_benchmark(true))
+	column.add_child(legacy)
 	var description := Label.new()
-	description.text = "28 tests • ~6 min • native resolution\nReport saved in Downloads/PostgresGame."
+	description.text = "22 tests • ~5 min • presets + old reference\nReport saved in Downloads/PostgresGame."
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(description)
 	benchmark_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(benchmark_result)
+	section("GRAPHICS PROFILE")
+	for name in PROFILE_NAMES:
+		profile_control.add_item(name.capitalize())
+	profile_control.set_item_disabled(5, true)
+	row("Quality preset").add_child(profile_control)
+	profile_control.item_selected.connect(func(index: int):
+		if updating or index >= 5: return
+		settings.select_profile(PROFILE_NAMES[index])
+		settings.apply(district)
+		sync_controls()
+		settings.save()
+	)
 	section("DISPLAY & RENDERING")
 	choice("scale","Render resolution",["50%","67%","75%","80%","90%","100% Native"],[0.5,0.67,0.75,0.8,0.9,1.0])
 	choice("msaa","MSAA 3D",["Off","2x","4x","8x"],[0,1,2,3])
@@ -132,7 +150,10 @@ func build_menu() -> void:
 	choice("fps","Frame limit",["Unlimited","30 FPS","60 FPS","90 FPS"],[0,30,60,90])
 	toggle("vsync","VSync")
 	section("LIGHTING & SHADOWS")
-	choice("shadows","Shadows",["Off","Selected lights","All lights"],[0,1,2])
+	choice("dynamic_lights","Dynamic object lights",["Off","2","4","8","16"],[0,2,4,8,16])
+	choice("reflection_quality","Surface reflections",["Off","Highlights only","Baked map","Blended maps"],[0,1,2,3])
+	toggle("normal_detail","Normal map detail")
+	choice("shadows","Dynamic shadows",["Off","Selected lights","All lights"],[0,1,2])
 	choice("atlas","Local shadow atlas",["512","1024","2048","4096"],[512,1024,2048,4096])
 	slider("shadow_distance","Shadow distance (m)",10,65,1)
 	slider("emissive_spill","Emissive light spill",0,2,.01)
@@ -203,9 +224,11 @@ func change(key: String, value: Variant) -> void:
 	if updating: return
 	settings.values[key] = value
 	settings.apply(district,key)
+	sync_controls()
 
 func sync_controls() -> void:
 	updating = true
+	profile_control.select(PROFILE_NAMES.find(settings.current_profile()))
 	for key in controls:
 		var entry: Dictionary = controls[key]
 		var control: Control = entry.node
@@ -239,7 +262,7 @@ func build_benchmark_panel() -> void:
 	items.add_child(benchmark_cancel)
 	benchmark_panel.hide()
 
-func start_benchmark() -> void:
+func start_benchmark(legacy_suite: bool = false) -> void:
 	if benchmark.active or not opened: return
 	panel.hide()
 	benchmark_result.text = ""
@@ -247,7 +270,7 @@ func start_benchmark() -> void:
 	benchmark_status.text = "Benchmark starting..."
 	benchmark_panel.show()
 	overlay.set_active(false)
-	benchmark.run()
+	benchmark.run(legacy_suite)
 
 func finish_benchmark(result: Dictionary) -> void:
 	benchmark_panel.hide()
