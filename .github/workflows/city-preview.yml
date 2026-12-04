@@ -1,27 +1,14 @@
-name: City Render Preview
+name: Character Idle Preview
 
 on:
   push:
     paths:
-      - 'game/**'
+      - 'game/character/**'
+      - 'game/equipment/**'
       - 'project.godot'
-      - 'tools/sector07/render_previews.gd'
-      - 'tools/sector07/apply_vertex_lighting.py'
-      - 'tools/sector07/preview_views.json'
+      - 'tools/character/render_idle.gd'
       - '.github/workflows/city-preview.yml'
   workflow_dispatch:
-    inputs:
-      renderer:
-        description: 'Rendering method'
-        type: choice
-        default: mobile
-        options:
-          - forward_plus
-          - mobile
-      views:
-        description: 'Optional camera JSON array (name,x,y,z,yaw,pitch,fov); blank uses presets'
-        type: string
-        default: ''
 
 permissions:
   contents: read
@@ -53,43 +40,34 @@ jobs:
           mv "$RUNNER_TEMP/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$RUNNER_TEMP/godot-bin/godot"
           echo "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
 
-      - name: Restore baked city lighting
-        run: python3 tools/sector07/apply_vertex_lighting.py
-
-      - name: Import project
-        run: godot --headless --path . --editor --import
-
-      - name: Render camera views
+      - name: Import isolated character preview
         shell: bash
-        env:
-          CAMERA_JSON: ${{ inputs.views }}
-          RENDERER: ${{ inputs.renderer || 'mobile' }}
         run: |
-          case "$RENDERER" in forward_plus|mobile) ;; *) exit 1 ;; esac
-          views="$RUNNER_TEMP/preview-views.json"
-          if [[ -n "$CAMERA_JSON" ]]; then
-            printf '%s\n' "$CAMERA_JSON" > "$views"
-          else
-            cp tools/sector07/preview_views.json "$views"
-          fi
-          python3 -m json.tool "$views" > /dev/null
-          mkdir -p "$RUNNER_TEMP/city-previews"
-          xvfb-run -a -s '-screen 0 1600x1000x24' \
-            godot --path . --display-driver x11 --audio-driver Dummy \
-            --rendering-method "$RENDERER" --rendering-driver vulkan --resolution 1280x720 \
-            --script tools/sector07/render_previews.gd -- "$views" "$RUNNER_TEMP/city-previews" "$RENDERER" \
-            2>&1 | tee "$RUNNER_TEMP/city-previews/render.log"
-          test -s "$RUNNER_TEMP/city-previews/manifest.json"
-          if grep -Eq 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR|Parse Error' "$RUNNER_TEMP/city-previews/render.log"; then exit 1; fi
+          preview="$RUNNER_TEMP/character-project"
+          mkdir -p "$preview/game" "$preview/tools/character"
+          cp -a game/character game/equipment "$preview/game/"
+          cp tools/character/render_idle.gd "$preview/tools/character/"
+          printf '%s\n' 'config_version=5' '[application]' 'config/name="Character Preview"' '[physics]' 'common/physics_interpolation=true' '[rendering]' 'renderer/rendering_method="mobile"' > "$preview/project.godot"
+          godot --headless --path "$preview" --editor --import
 
-      - name: Upload rendered PNGs
+      - name: Render a single character idle image
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/character-preview"
+          xvfb-run -a -s '-screen 0 1200x1200x24' \
+            godot --path "$RUNNER_TEMP/character-project" --display-driver x11 --audio-driver Dummy \
+            --rendering-method mobile --rendering-driver vulkan --resolution 960x960 \
+            --script tools/character/render_idle.gd -- "$RUNNER_TEMP/character-preview/idle-front.png" \
+            2>&1 | tee "$RUNNER_TEMP/character-preview/render.log"
+          test -s "$RUNNER_TEMP/character-preview/idle-front.png"
+          if grep -Eq 'SHADER ERROR|Shader compilation failed|SCRIPT ERROR|Parse Error' "$RUNNER_TEMP/character-preview/render.log"; then exit 1; fi
+
+      - name: Upload idle PNG
         uses: actions/upload-artifact@v4
         with:
-          name: city-previews-${{ inputs.renderer || 'mobile' }}
-          path: |
-            ${{ runner.temp }}/city-previews/*.png
-            ${{ runner.temp }}/city-previews/manifest.json
-            ${{ runner.temp }}/city-previews/render.log
+          name: character-idle-front
+          path: ${{ runner.temp }}/character-preview/idle-front.png
           if-no-files-found: error
           retention-days: 14
           compression-level: 0

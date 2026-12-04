@@ -15,7 +15,7 @@ var model: Node3D
 var skeleton: Skeleton3D
 var equipment_anchor := Node3D.new()
 const EquipmentCarry = preload("res://game/character/equipment_carry.gd")
-var carry_pose: SkeletonModifier3D
+var carry_pose: EquipmentCarry
 var carrying_equipment := true
 var animator: AnimationPlayer
 var body_mesh: MeshInstance3D
@@ -80,6 +80,7 @@ func set_quality(value: int) -> void:
 	set_fast_lighting(fast_lighting)
 	tune_sprint_arms()
 	animator.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
+	skeleton.modifier_callback_mode_process = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_PHYSICS
 	for clip in ["Idle", "Walk", "Run"]:
 		animator.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	animator.get_animation("Reach").loop_mode = Animation.LOOP_NONE
@@ -94,7 +95,7 @@ func set_quality(value: int) -> void:
 
 func update_carry_pose() -> void:
 	if is_instance_valid(carry_pose):
-		carry_pose.active = carrying_equipment and not reaching
+		carry_pose.set_carry_active(carrying_equipment and not reaching)
 
 func reach_for(_target: Node3D) -> void:
 	if not is_instance_valid(animator):

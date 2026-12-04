@@ -1,10 +1,14 @@
 extends SkeletonModifier3D
 
 # Wrist markers for the in-game prop. The pose leaves the authored gait and spine intact.
+const AvatarArmIK = preload("res://game/character/avatar_arm_ik.gd")
+var arm_ik: AvatarArmIK
 var anchor: Node3D
 var arms: Array[PackedInt32Array] = []
 var wrist_markers := [Vector3(-0.173, -0.095, -0.030), Vector3(0.224, -0.048, -0.021)]
 var finger_rotations: Dictionary[int, Quaternion] = {}
+var target_markers: Array[Marker3D] = []
+var pole_markers: Array[Marker3D] = []
 
 func bind(rig: Skeleton3D, prop_anchor: Node3D) -> void:
 	anchor = prop_anchor
@@ -31,50 +35,45 @@ func bind(rig: Skeleton3D, prop_anchor: Node3D) -> void:
 				finger_rotations[bone] = rig.get_bone_rest(bone).basis.get_rotation_quaternion() * Quaternion(
 					local_axis, deg_to_rad(angles[joint] * curl_weight[digit]))
 
+	# Markers represent the existing pose data. The engine solves arm positions.
+	# Keep marker ownership with the rig so changing mesh quality frees them.
+	arm_ik = AvatarArmIK.new()
+	arm_ik.name = "AvatarArmIK"
+	rig.add_child(arm_ik)
+	for index in range(arms.size()):
+		var arm := arms[index]
+		if arm.has(-1):
+			arm_ik.active = false
+			return
+		var target := Marker3D.new()
+		target.name = "ArmTarget%d" % index
+		arm_ik.add_child(target)
+		target.global_position = anchor.to_global(wrist_markers[index])
+		target_markers.append(target)
+		# The neutral animation supplies the bend plane, not new per-prop angles.
+		var pole := Marker3D.new()
+		pole.name = "ArmPole%d" % index
+		arm_ik.add_child(pole)
+		pole.position = rig.get_bone_global_pose(arm[1]).origin
+		pole_markers.append(pole)
+	if not arm_ik.configure(target_markers, pole_markers):
+		push_error("Could not configure avatar arm IK")
+		arm_ik.active = false
+
+func set_carry_active(enabled: bool) -> void:
+	active = enabled
+	if is_instance_valid(arm_ik):
+		arm_ik.active = enabled and arm_ik.setting_count == 2
+
 func _process_modification() -> void:
 	var rig := get_skeleton()
-	if not is_instance_valid(rig) or not is_instance_valid(anchor) or not is_instance_valid(anchor.get_parent_node_3d()):
+	if not is_instance_valid(rig) or not is_instance_valid(anchor):
 		return
 	var to_rig := rig.global_transform.affine_inverse()
 	for index in range(arms.size()):
 		var arm := arms[index]
 		if arm.has(-1):
 			continue
-		var shoulder := rig.get_bone_global_pose(arm[0]).origin
-		var elbow := rig.get_bone_global_pose(arm[1]).origin
-		var wrist := rig.get_bone_global_pose(arm[2]).origin
-		var target := to_rig * anchor.to_global(wrist_markers[index])
-		var upper_length := shoulder.distance_to(elbow)
-		var lower_length := elbow.distance_to(wrist)
-		if upper_length <= 0.002 or lower_length <= 0.002:
-			continue
-		var direction := shoulder.direction_to(target)
-		if direction.is_zero_approx():
-			direction = shoulder.direction_to(wrist)
-		if direction.is_zero_approx():
-			direction = shoulder.direction_to(elbow)
-		var distance := clampf(shoulder.distance_to(target),
-			absf(upper_length - lower_length) + 0.001, upper_length + lower_length - 0.001)
-		var pole := to_rig.basis * anchor.get_parent_node_3d().global_basis * Vector3(
-			1.6 if index == 0 else -1.25, -0.65, -0.26)
-		var bend := pole - direction * pole.dot(direction)
-		if bend.length_squared() < 0.000001:
-			var current_bend := elbow - shoulder
-			bend = current_bend - direction * current_bend.dot(direction)
-		if bend.length_squared() < 0.000001:
-			var fallback := Vector3.UP if absf(direction.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT
-			bend = fallback - direction * fallback.dot(direction)
-		bend = bend.normalized()
-		var along := (upper_length * upper_length - lower_length * lower_length + distance * distance) / (2.0 * distance)
-		var height := sqrt(maxf(0.0, upper_length * upper_length - along * along))
-		var posed_elbow := shoulder + direction * along + bend * height
-		var posed_wrist := shoulder + direction * distance
-		turn_joint(rig, arm[0], elbow - shoulder, posed_elbow - shoulder)
-		# Read the actual updated joint position rather than assuming the
-		# first rotation placed it at the analytic solution.
-		elbow = rig.get_bone_global_pose(arm[1]).origin
-		wrist = rig.get_bone_global_pose(arm[2]).origin
-		turn_joint(rig, arm[1], wrist - elbow, posed_wrist - elbow)
 		var wrist_direction := Vector3(0.68, 0.04, 0.73) if index == 0 else Vector3(-0.08, 0.18, 1)
 		var palm_normal := Vector3(0.14, 0.72, -0.68) if index == 0 else Vector3(0, 0.86, -0.50)
 		orient_wrist(rig, arm[2], to_rig.basis * anchor.global_basis, wrist_direction, palm_normal, index)
@@ -97,10 +96,3 @@ func orient_wrist(rig: Skeleton3D, bone: int, prop_basis: Basis, direction: Vect
 		return
 	wrist.basis = aligned.rotated(forward, palm.signed_angle_to(target_palm, forward)).scaled_local(wrist.basis.get_scale())
 	rig.set_bone_global_pose(bone, wrist)
-
-func turn_joint(rig: Skeleton3D, bone: int, from: Vector3, to: Vector3) -> void:
-	if from.is_zero_approx() or to.is_zero_approx():
-		return
-	var joint := rig.get_bone_global_pose(bone)
-	joint.basis = Basis(Quaternion(from.normalized(), to.normalized())) * joint.basis
-	rig.set_bone_global_pose(bone, joint)
