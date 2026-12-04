@@ -32,10 +32,32 @@ func configure(targets: Array[Marker3D], poles: Array[Marker3D]) -> bool:
 		set_middle_bone(i, chains[i][1])
 		set_end_bone(i, chains[i][2])
 		set_extend_end_bone(i, false)
+		# Recover the bend-facing transverse axis from the character's reference pose
+		# geometry. This avoids an arbitrary roll about the limb's long axis.
+		var axis := bend_facing_axis(rig, chains[i])
+		if not axis.is_zero_approx():
+			set_pole_direction(i, SkeletonModifier3D.SECONDARY_DIRECTION_CUSTOM)
+			set_pole_direction_vector(i, axis)
 		set_target_node(i, get_path_to(targets[i]))
 		set_pole_node(i, get_path_to(poles[i]))
 	active = true
 	return true
+
+## Infer the middle joint's bend-facing direction in its local space.
+## For a straight or degenerate reference chain there is no unique bend
+## plane: leave the native modifier's default rather than invent a roll.
+static func bend_facing_axis(rig: Skeleton3D, chain: PackedInt32Array) -> Vector3:
+	var root := rig.get_bone_global_pose(chain[0]).origin
+	var middle := rig.get_bone_global_pose(chain[1])
+	var tip := rig.get_bone_global_pose(chain[2]).origin
+	var longitudinal := middle.origin.direction_to(tip)
+	if longitudinal.is_zero_approx():
+		return Vector3.ZERO
+	var toward_bend := middle.origin - root
+	var transverse := toward_bend - longitudinal * toward_bend.dot(longitudinal)
+	if transverse.length_squared() < 0.000001:
+		return Vector3.ZERO
+	return (middle.basis.orthonormalized().inverse() * transverse).normalized()
 
 ## Call while modifiers are being evaluated (e.g. modification_processed).
 ## Returns the endpoint residual in world units, not a mesh-contact test.
