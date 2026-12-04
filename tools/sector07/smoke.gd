@@ -68,6 +68,39 @@ func verify() -> void:
 	await create_timer(0.5).timeout
 	assert(not menu.overlay.stats.text.is_empty())
 	menu.overlay.set_active(false)
+	# Exercise the entire benchmark at accelerated timings, including JSON and restore.
+	menu.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	menu.change("scale", 0.8)
+	var original_settings: Dictionary = menu.settings.values.duplicate()
+	var first_mesh = scene.get_node("Sector07Geometry").get_child(0)
+	var original_material = first_mesh.get_surface_override_material(0)
+	menu.benchmark.warmup_seconds = 0.01
+	menu.benchmark.sample_seconds = 0.03
+	menu.start_benchmark()
+	assert(menu.benchmark.active and paused and menu.benchmark_panel.visible)
+	var result: Dictionary = await menu.benchmark.completed
+	assert(not menu.benchmark.active and menu.panel.visible and paused)
+	assert(menu.settings.values == original_settings)
+	assert(is_equal_approx(root.scaling_3d_scale, 0.8))
+	assert(scene.player.camera.current)
+	assert(first_mesh.get_surface_override_material(0) == original_material)
+	assert(result.stages == 28 and not result.cancelled)
+	assert(FileAccess.file_exists(result.location))
+	var report: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(result.location))
+	assert(report.results.size() == 28 and not report.cancelled)
+	for entry in report.results:
+		assert(entry.complete and entry.frame_ms.count > 0)
+	DirAccess.remove_absolute(result.location)
+	# Cancellation must restore the same state and leave a partial report.
+	menu.start_benchmark()
+	menu.benchmark.cancel_requested = true
+	result = await menu.benchmark.completed
+	assert(result.cancelled and menu.settings.values == original_settings)
+	assert(scene.player.camera.current and menu.panel.visible)
+	DirAccess.remove_absolute(result.location)
+	menu.toggle_menu()
+	menu.overlay.set_active(false)
+	print("Benchmark: 28 stages, JSON report, cancellation and restoration OK.")
 	# Avoid leaving test configuration in user storage.
 	DirAccess.remove_absolute(menu.settings.config_path)
 	print("Debug menu, live resolution, emission intensity, overlay and Back event OK.")

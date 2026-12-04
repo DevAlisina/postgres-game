@@ -20,6 +20,22 @@ python3 tools/sector07/apply_vertex_lighting.py
 
 The original diagnostic stages retain their pre-change city configuration; the focused local-light reproduction suite is unchanged. The Mobile workaround was visually confirmed in preview 24 on the physical phone; the native resolution and emissive spill follow-up requires further testing.
 
+### On-device render benchmark (debug APK)
+
+Open Debug Settings with Android Back or desktop Esc, then select **Start render benchmark**. The benchmark freezes gameplay and tests the current camera view plus a fixed central avenue view, at native 3D resolution with the default lighting/AA settings and uncapped FPS (VSync requested off). It performs 14 stages per view, including a repeated reference for thermal drift; allow roughly six minutes. Each stage warms up for four seconds and samples for eight seconds. Keep the app foregrounded; backgrounding cancels the run. Cancel saves the partial report. The original camera, materials, light/probe visibility and user settings are restored at completion.
+
+Stages isolate local lights, shadows, reflection probes, procedural wet noise, normal maps, metallic/specular, baked shader work, backface culling, experimental interior-box occluders, simple lit and unshaded materials, and combined reductions. These changes are **diagnostic only** and may temporarily alter appearance. Box occluders are not production-validated. The report records frame-time mean/p50/p95/p99, average FPS, CPU/GPU render timing (count zero if unavailable), draws, primitives and video memory, with device and camera metadata.
+
+On Android 10+, reports are exported via MediaStore to **Download/PostgresGame/benchmark-*.json** without broad storage permission. A private copy is retained if public export fails; the menu displays the actual outcome. For a debug APK the private copy can also be retrieved via ADB, for example:
+
+```sh
+adb shell run-as org.loadingyard.prototype ls files
+adb exec-out run-as org.loadingyard.prototype cat files/benchmark-REPLACE.json > benchmark.json
+```
+
+The headless CI smoke test exercises all stages, report creation, settings restoration and cancellation with accelerated timings; physical GPU measurements and the Android Downloads provider must be tested on a device.
+
+
 ## City render previews
 
 The [City Render Preview workflow](https://github.com/DevAlisina/postgres-game/actions/workflows/city-preview.yml) renders the real district without building or installing an APK. It runs automatically when the game or preview configuration changes, or manually via **Run workflow**. Select Mobile (default) or Forward+ and optionally supply a JSON array of 1–12 cameras. For example:

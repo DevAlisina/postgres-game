@@ -2,11 +2,17 @@ extends CanvasLayer
 
 const Settings = preload("res://game/debug/render_settings.gd")
 const Overlay = preload("res://game/debug/performance_overlay.gd")
+const Benchmark = preload("res://game/debug/render_benchmark.gd")
 
 var district: Node
 var settings := Settings.new()
 var overlay := Overlay.new()
 var panel := PanelContainer.new()
+var benchmark := Benchmark.new()
+var benchmark_panel := PanelContainer.new()
+var benchmark_status := Label.new()
+var benchmark_cancel := Button.new()
+var benchmark_result := Label.new()
 var controls: Dictionary = {}
 var column: VBoxContainer
 var opened := false
@@ -21,6 +27,12 @@ func _ready() -> void:
 	get_tree().quit_on_go_back = false
 	add_child(overlay)
 	build_menu()
+	benchmark.district = district
+	benchmark.settings = settings
+	add_child(benchmark)
+	benchmark.progress.connect(func(message: String): benchmark_status.text = message)
+	benchmark.completed.connect(finish_benchmark)
+	build_benchmark_panel()
 	settings.load_saved()
 	settings.apply(district)
 	sync_controls()
@@ -36,6 +48,7 @@ func _input(event: InputEvent) -> void:
 		toggle_menu()
 
 func toggle_menu() -> void:
+	if benchmark.active: return
 	opened = not opened
 	if opened:
 		previous_pause = get_tree().paused
@@ -102,6 +115,16 @@ func build_menu() -> void:
 	scroll.add_child(column)
 	section("DIAGNOSTICS")
 	toggle("overlay","Performance overlay")
+	var start := Button.new()
+	start.text = "Start render benchmark"
+	start.pressed.connect(start_benchmark)
+	column.add_child(start)
+	var description := Label.new()
+	description.text = "28 tests • ~6 min • native resolution\nReport saved in Downloads/PostgresGame."
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(description)
+	benchmark_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(benchmark_result)
 	section("DISPLAY & RENDERING")
 	choice("scale","Render resolution",["50%","67%","75%","80%","90%","100% Native"],[0.5,0.67,0.75,0.8,0.9,1.0])
 	choice("msaa","MSAA 3D",["Off","2x","4x","8x"],[0,1,2,3])
@@ -195,3 +218,43 @@ func sync_controls() -> void:
 			control.set_value_no_signal(settings.values[key])
 			entry.label.text = str(settings.values[key])
 	updating = false
+
+func build_benchmark_panel() -> void:
+	add_child(benchmark_panel)
+	benchmark_panel.position = Vector2(8, 8)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.055, 0.082, 0.105, 0.94)
+	style.set_corner_radius_all(8)
+	style.set_content_margin_all(10)
+	benchmark_panel.add_theme_stylebox_override("panel", style)
+	var items := VBoxContainer.new()
+	benchmark_panel.add_child(items)
+	items.add_child(benchmark_status)
+	benchmark_cancel.text = "Cancel and save partial report"
+	benchmark_cancel.pressed.connect(func():
+		benchmark.cancel_requested = true
+		benchmark_cancel.disabled = true
+		benchmark_status.text = "Stopping benchmark..."
+	)
+	items.add_child(benchmark_cancel)
+	benchmark_panel.hide()
+
+func start_benchmark() -> void:
+	if benchmark.active or not opened: return
+	panel.hide()
+	benchmark_result.text = ""
+	benchmark_cancel.disabled = false
+	benchmark_status.text = "Benchmark starting..."
+	benchmark_panel.show()
+	overlay.set_active(false)
+	benchmark.run()
+
+func finish_benchmark(result: Dictionary) -> void:
+	benchmark_panel.hide()
+	panel.show()
+	sync_controls()
+	var state := "Benchmark cancelled" if result.cancelled else "Benchmark complete"
+	if result.ok:
+		benchmark_result.text = "%s (%d stages).\nSaved: %s" % [state, result.stages, result.location]
+	else:
+		benchmark_result.text = "%s. Downloads export failed.\nPrivate report: %s" % [state, result.location]

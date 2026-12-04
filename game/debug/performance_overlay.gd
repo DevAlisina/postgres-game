@@ -80,7 +80,8 @@ func _process(_delta: float) -> void:
 func draw_graph() -> void:
 	if samples.size()<2: return
 	var points := PackedVector2Array()
+	var scale_ms := maxf(50.0, ceilf(samples.max() / 25.0) * 25.0)
 	for i in range(samples.size()):
-		points.append(Vector2(float(i)/maxf(1,samples.size()-1)*graph.size.x,graph.size.y*(1.0-clampf(samples[i]/50.0,0,1))))
-	graph.draw_line(Vector2(0,graph.size.y*0.667),Vector2(graph.size.x,graph.size.y*0.667),Color(1,1,1,.2))
+		points.append(Vector2(float(i)/maxf(1,samples.size()-1)*graph.size.x,graph.size.y*(1.0-clampf(samples[i]/scale_ms,0,1))))
+	graph.draw_line(Vector2(0,graph.size.y*(1.0-16.667/scale_ms)),Vector2(graph.size.x,graph.size.y*(1.0-16.667/scale_ms)),Color(1,1,1,.2))
 	graph.draw_polyline(points,Color("#67e8a5"),1.0,true)
