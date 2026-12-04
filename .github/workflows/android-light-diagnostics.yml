@@ -1,0 +1,226 @@
+name: Android Local Light Diagnostics
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/light-diagnostics/**'
+      - '.github/workflows/android-light-diagnostics.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ANDROID_BUILD_TOOLS: 36.1.0
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: forward
+            godot: 4.7.2-stable
+            template: 4.7.2.stable
+            editor: "4.7"
+          - profile: mobile
+            godot: 4.7.2-stable
+            template: 4.7.2.stable
+            editor: "4.7"
+          - profile: compatibility
+            godot: 4.7.2-stable
+            template: 4.7.2.stable
+            editor: "4.7"
+          - profile: cluster32
+            godot: 4.7.2-stable
+            template: 4.7.2.stable
+            editor: "4.7"
+          - profile: cluster128
+            godot: 4.7.2-stable
+            template: 4.7.2.stable
+            editor: "4.7"
+          - profile: forward48
+            godot: 4.8-rc1
+            template: 4.8.rc1
+            editor: "4.8"
+    env:
+      GPU_PROFILE: ${{ matrix.profile }}
+      GODOT_TAG: ${{ matrix.godot }}
+      GODOT_TEMPLATE: ${{ matrix.template }}
+      GODOT_EDITOR: ${{ matrix.editor }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare isolated diagnostic project
+        run: python3 tools/light-diagnostics/prepare.py "$RUNNER_TEMP/gpu-project" "$GPU_PROFILE"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ""
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;${ANDROID_BUILD_TOOLS}"
+
+      - name: Install Godot and Android export template
+        working-directory: ${{ runner.temp }}/gpu-project
+        run: |
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_TAG}"
+          curl --fail --silent --show-error --location --retry 3 "$base/Godot_v${GODOT_TAG}_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
+          curl --fail --silent --show-error --location --retry 3 "$base/Godot_v${GODOT_TAG}_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+
+          mkdir -p "$RUNNER_TEMP/godot-bin" android/build
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot-bin"
+          mv "$RUNNER_TEMP/godot-bin/Godot_v${GODOT_TAG}_linux.x86_64" "$RUNNER_TEMP/godot-bin/godot"
+          echo "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
+
+          template_dir="$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE}"
+          mkdir -p "$template_dir"
+          unzip -q -j "$RUNNER_TEMP/templates.tpz" 'templates/android_source.zip' 'templates/android_debug.apk' -d "$template_dir"
+          unzip -q "$template_dir/android_source.zip" -d android/build
+          printf '%s' "${GODOT_TEMPLATE}" > android/.build_version
+
+      - name: Configure SDK paths and debug signing
+        run: |
+          mkdir -p "$HOME/.config/godot" "$HOME/.android"
+          keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android \
+            -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname 'CN=Postgres Game CI, O=Android, C=US'
+          cat > "$HOME/.config/godot/editor_settings-${GODOT_EDITOR}.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
+          SETTINGS
+          {
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
+          } >> "$GITHUB_ENV"
+
+      - name: Configure fallback for rate-limited Maven dependency
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/postgres-maven.gradle" <<'GRADLE'
+          gradle.beforeProject { project ->
+              [project.buildscript.repositories, project.repositories].each { repositories ->
+                  repositories.maven {
+                      name = "ErrorProneCentralMirror"
+                      url = project.uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                      content { includeModule("com.google.errorprone", "error_prone_annotations") }
+                  }
+                  def mirror = repositories.named("ErrorProneCentralMirror").get()
+                  repositories.remove(mirror)
+                  repositories.addFirst(mirror)
+              }
+          }
+          GRADLE
+
+      - name: Export and verify diagnostic APK
+        working-directory: ${{ runner.temp }}/gpu-project
+        run: |
+          set -o pipefail
+          godot --headless --path . --editor --import
+          godot --headless --path . --quit-after 100 2>&1 | tee "$RUNNER_TEMP/gpu-diagnostic-smoke.log"
+          grep -F 'LIGHT_DIAG smoke OK (15 stages)' "$RUNNER_TEMP/gpu-diagnostic-smoke.log"
+          if grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script' "$RUNNER_TEMP/gpu-diagnostic-smoke.log"; then exit 1; fi
+          mkdir -p build
+          for attempt in 1 2 3; do
+            if godot --headless --path . --export-debug Android "build/light-${GPU_PROFILE}.apk"; then break; fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            rm -f "build/light-${GPU_PROFILE}.apk"
+            sleep "$((attempt * 12))"
+          done
+          apk="build/light-${GPU_PROFILE}.apk"
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          "$tools/apksigner" verify --verbose "$apk"
+          manifest="$("$tools/aapt" dump badging "$apk")"
+          grep -Fx "sdkVersion:'29'" <<< "$manifest"
+          grep -Fx "targetSdkVersion:'36'" <<< "$manifest"
+          grep -F "package: name='org.loadingyard.lightdiag.${GPU_PROFILE}'" <<< "$manifest"
+          abis="$(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && $3 ~ /\.so$/ {print $2}' | sort -u)"
+          test "$abis" = "arm64-v8a"
+          ls -lh "$apk"
+
+      - name: Report APK compression
+        working-directory: ${{ runner.temp }}/gpu-project
+        run: |
+          python3 - <<'PYCODE'
+          import os, zipfile
+          from pathlib import Path
+          apk = Path("build/light-" + os.environ["GPU_PROFILE"] + ".apk")
+          with zipfile.ZipFile(apk) as archive:
+              for entry in archive.infolist():
+                  if entry.filename.endswith(".so"):
+                      print(entry.filename, "stored" if entry.compress_type == 0 else "compressed",
+                            entry.file_size, entry.compress_size)
+          print("APK bytes:", apk.stat().st_size)
+          PYCODE
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: light-${{ env.GPU_PROFILE }}
+          path: ${{ runner.temp }}/gpu-project/build/light-*.apk
+          compression-level: 9
+          if-no-files-found: error
+
+  bundle:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: light-*
+          path: apks
+          merge-multiple: true
+      - name: Prepare SHA256 checksums and aggregate
+        run: |
+          cd apks
+          test "$(find . -maxdepth 1 -name '*.apk' | wc -l)" -eq 6
+          sha256sum *.apk > SHA256SUMS.txt
+          ls -lh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: all-light-diagnostics-zip
+          path: apks/
+          compression-level: 9
+          if-no-files-found: error
+      - name: Create solid 7z archive without changing signed APKs
+        run: |
+          if ! command -v 7z >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y p7zip-full
+          fi
+          cd apks
+          # Put same-version binaries next to one another for cross-file reuse.
+          7z a -t7z -mx=7 -m0=lzma2 -md=256m -mmt=2 -ms=on ../light-diagnostics.7z *.apk SHA256SUMS.txt
+          7z t ../light-diagnostics.7z
+          ls -lh ../light-diagnostics.7z
+      - uses: actions/upload-artifact@v4
+        with:
+          name: all-light-diagnostics-7z
+          path: light-diagnostics.7z
+          compression-level: 0
+          if-no-files-found: error
+  reproduction:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate minimal reproduction project
+        run: python3 tools/light-diagnostics/prepare.py mrp forward
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minimal-light-reproduction-project
+          path: mrp/
+          compression-level: 9
+          if-no-files-found: error

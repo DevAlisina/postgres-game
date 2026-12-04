@@ -79,3 +79,36 @@ adb exec-out screencap -p > android-screen.png
 ```
 
 References: [Godot #115217](https://github.com/godotengine/godot/issues/115217), [#106182](https://github.com/godotengine/godot/issues/106182), [Mali MSAA fix #114785](https://github.com/godotengine/godot/pull/114785). The reported hardware differs; the workarounds must be verified on the Redmi 12C itself.
+
+## Focused local-light diagnostics (bug reproduction)
+
+[Android Local Light Diagnostics](https://github.com/DevAlisina/postgres-game/actions/workflows/android-light-diagnostics.yml) builds six independent ARM64 debug APKs without the district, imported textures, or other game assets. The original 34-stage diagnostic and game are unchanged. All variants use identical geometry, a constant directional light, identical local-light settings, and the previous combined viewport profile (renderer-specific settings may be ignored).
+
+| Artifact | Renderer | Engine | Cluster capacity |
+| --- | --- | --- | --- |
+| light-forward | Forward+ / Vulkan | 4.7.2 stable | 512 |
+| light-mobile | Mobile / Vulkan | 4.7.2 stable | N/A |
+| light-compatibility | Compatibility / OpenGL | 4.7.2 stable | N/A |
+| light-cluster32 | Forward+ / Vulkan | 4.7.2 stable | 32 |
+| light-cluster128 | Forward+ / Vulkan | 4.7.2 stable | 128 |
+| light-forward48 | Forward+ / Vulkan | 4.8 rc1 | 512 |
+
+Each has a distinct Android package, so they can coexist. Start with stages 01–03 in each app and perform the remaining stages in profiles that reproduce the bug. Stage pairs use OmniLight/SpotLight respectively: 04–05 zero energy, 06–07 outside the camera frustum, 08–09 unshaded materials, 10–11 disabled material specular, 12–13 requested per-vertex shading (where supported), 14–15 independent SubViewport. A control with no local light is stage 01. Every stage retains the basic directional light; no local or directional shadows are enabled. Zero-energy and offscreen lights may be culled by the renderer, so a clean result is not proof that their lighting shaders executed.
+
+OK/BAD records stage parameters, FPS, CPU process-frame time and device/renderer metadata, and captures a PNG from the root viewport. GPU driver/API details unavailable through the engine API must be collected from system logs. If marking a test is impractical due to corruption, screenshot with Android and restart the app to return to 01. The report and viewport PNGs are in private application storage:
+
+```sh
+adb logcat -d -s godot > light-log.txt
+adb exec-out run-as org.loadingyard.lightdiag.forward cat files/light-results.json > light-results.json
+adb exec-out run-as org.loadingyard.lightdiag.forward cat files/light-stage-02.png > light-stage-02.png
+adb exec-out screencap -p > android-screen.png
+```
+
+Individual ZIP artifacts use DEFLATE level 9. The combined ZIP and optional solid LZMA2/7z archive preserve the signed APK bytes; the archive can exploit repeated engine binaries across variants. Extract before installing. The workflow reports actual APK sizes and native-library compression; no reduction amount is assumed in advance. SHA256SUMS accompanies both bundles. The minimal reproduction project can be generated without any Android tooling:
+
+```sh
+python3 tools/light-diagnostics/prepare.py /tmp/light-mrp forward
+godot --path /tmp/light-mrp --editor
+```
+
+For a bug report, include the minimal project, engine version, actual renderer, GPU/driver information and both internal and Android screenshots.
