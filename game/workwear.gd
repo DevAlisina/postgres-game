@@ -9,6 +9,9 @@ var forearms: Array[int] = []
 var arms: Array[BoneAttachment3D] = []
 var arm_children: Array[Array] = []
 var reach_pivot := Node3D.new()
+# Optional neutral crate-carry pose for animation debugging.
+var carry_pose_enabled := false
+var carry_pose_weight := 0.0
 var reach_weight := 0.0
 var reach_time := 0.0
 var reach_target: Node3D
@@ -75,7 +78,13 @@ func reach_for(target: Node3D) -> void:
 	reach_time = 0.78
 	grab_side = 1.0 if to_local(target.global_position).x >= 0.0 else -1.0
 
+func set_carry_pose(enabled: bool) -> void:
+	carry_pose_enabled = enabled
+
 func pose(delta: float, phase: float, gait: float) -> void:
+	var door_reaching := reach_time > 0.0 and is_instance_valid(reach_target)
+	carry_pose_weight = move_toward(carry_pose_weight,
+		1.0 if carry_pose_enabled and not door_reaching else 0.0, delta * 5.0)
 	for i in range(thighs.size()):
 		var stride := sin(phase + PI * i) * gait
 		var hip_position := skeleton.get_bone_pose_position(thighs[i])
@@ -84,8 +93,12 @@ func pose(delta: float, phase: float, gait: float) -> void:
 		skeleton.set_bone_pose_position(thighs[i], hip_position)
 		skeleton.set_bone_pose_rotation(thighs[i], Quaternion(Vector3.RIGHT, stride * 0.53))
 		skeleton.set_bone_pose_rotation(shins[i], Quaternion(Vector3.RIGHT, -maxf(0.0, stride) * 0.59))
-		skeleton.set_bone_pose_rotation(upper_arms[i], Quaternion(Vector3.RIGHT, -stride * 0.26))
-		skeleton.set_bone_pose_rotation(forearms[i], Quaternion(Vector3.RIGHT, -0.12 * absf(stride)))
+		var relaxed_shoulder := Quaternion(Vector3.RIGHT, -stride * 0.26)
+		var relaxed_elbow := Quaternion(Vector3.RIGHT, -0.12 * absf(stride))
+		skeleton.set_bone_pose_rotation(upper_arms[i],
+			relaxed_shoulder.slerp(Quaternion(Vector3.RIGHT, -0.24), carry_pose_weight))
+		skeleton.set_bone_pose_rotation(forearms[i],
+			relaxed_elbow.slerp(Quaternion(Vector3.RIGHT, -1.05), carry_pose_weight))
 	reach_time = maxf(0.0, reach_time - delta)
 	var reaching := reach_time > 0.0 and is_instance_valid(reach_target)
 	reach_weight = move_toward(reach_weight, 1.0 if reaching else 0.0, delta * 7.0)
@@ -140,4 +153,5 @@ func finish(color: String, texture: Texture2D) -> StandardMaterial3D:
 	result.albedo_texture = texture
 	result.roughness = 0.92
 	return result
+
 

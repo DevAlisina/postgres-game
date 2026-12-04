@@ -117,6 +117,12 @@ func build_menu() -> void:
 	scroll.add_child(column)
 	section("DIAGNOSTICS")
 	toggle("overlay","Performance overlay")
+	var carry_preview := CheckButton.new()
+	row("Neutral carry pose preview").add_child(carry_preview)
+	carry_preview.button_pressed = district.player.workwear.carry_pose_enabled
+	carry_preview.toggled.connect(func(enabled: bool):
+		district.player.workwear.set_carry_pose(enabled)
+	)
 	var start := Button.new()
 	start.text = "Start geometry benchmark (24 tests)"
 	start.pressed.connect(func(): start_benchmark(false, true))
@@ -289,3 +295,4 @@ func finish_benchmark(result: Dictionary) -> void:
 		benchmark_result.text = "%s (%d stages).\nSaved: %s" % [state, result.stages, result.location]
 	else:
 		benchmark_result.text = "%s. Downloads export failed.\nPrivate report: %s" % [state, result.location]
+
