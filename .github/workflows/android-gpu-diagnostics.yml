@@ -118,7 +118,7 @@ jobs:
           grep -F 'path.etc2=' normal.png.import
           grep -F 'path.etc2=' orm.png.import
           godot --headless --path . --quit-after 100 2>&1 | tee "$RUNNER_TEMP/gpu-diagnostic-smoke.log"
-          grep -F 'GPU_DIAG headless scene OK (all 17 stages)' "$RUNNER_TEMP/gpu-diagnostic-smoke.log"
+          grep -F 'GPU_DIAG headless scene OK (all 34 stages)' "$RUNNER_TEMP/gpu-diagnostic-smoke.log"
           if grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script' "$RUNNER_TEMP/gpu-diagnostic-smoke.log"; then exit 1; fi
           mkdir -p build
           for attempt in 1 2 3; do

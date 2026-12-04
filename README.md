@@ -52,7 +52,22 @@ Use the [Android GPU Diagnostics workflow](https://github.com/DevAlisina/postgre
 | mobile | Mobile/Vulkan comparison |
 | compatibility | Compatibility/OpenGL comparison |
 
-Each APK starts in stage 00 (the 2D color pattern). Use the stage dropdown, Prev/Next, or Reset to select any of the 17 stages. They cover a basic cube, raw and VRAM-compressed copies of the same asphalt image, normal mapping, metallic/roughness, emission, the actual wet shader, fog, shadows, 16 omni lights, the city sky/environment on a cube, the real district geometry with a plain override, imported materials, the city safe profile, wet shader, and a joystick drawing test. Sample stages 02–07 build on the texture test; 08–11 are separate tests on the cube; 12–16 build on the real district. The plain override does not prevent the GLB textures from being loaded, but avoids sampling them in its material. No player controller, collision or audio is used.
+Each APK starts in stage 00 (the 2D color pattern). Use the stage dropdown, Prev/Next, or Reset to select any of the 34 stages. They cover a basic cube, raw and VRAM-compressed copies of the same asphalt image, normal mapping, metallic/roughness, emission, the actual wet shader, fog, shadows, 16 omni lights, the city sky/environment on a cube, the real district geometry with a plain override, imported materials, the city safe profile, wet shader, and a joystick drawing test. Sample stages 02–07 build on the texture test; 08–11 are separate tests on the cube; 12–16 build on the real district. The plain override does not prevent the GLB textures from being loaded, but avoids sampling them in its material. No player controller, collision or audio is used.
+
+The Mali-G52 MC2 phone passed stages 08, 09 and 11–13 but showed the same full-frame corruption in 10 and 14–16. Stages 17–33 isolate local lights and viewport settings; earlier stage numbers and saved result keys are unchanged. Use the default **forward-combined** profile for direct comparisons:
+
+| Stages | Comparison |
+| --- | --- |
+| 17–20, 10 | 1, 2, 4, 8, 16 evenly spaced omni lights (same per-light energy and range) |
+| 21, 33 | 16 omnis with reduced range or reduced energy, respectively |
+| 22–23 | 1 and 16 spotlights instead of omnis |
+| 24–26 | 16 omnis, disable both MSAA modes, only 2D, or only 3D |
+| 27 | 16 omnis at 100% 3D scale (stretch mode unchanged) |
+| 28–29 | Safe city environment without local lights, then add wet shader |
+| 30–31 | Same safe city environment with 1 or 4 closest street lights |
+| 32 | Safe city with wet shader and HUD, but no local lights |
+
+Viewport overrides are restored on every stage change. The original stage 10 is the reference for the new sample light tests; stage 14 is the reference for the new city tests. This is a diagnostic expansion only; no production city lighting has been changed.
 
 Record **OK** or **BAD** for each stage. The app saves a viewport PNG and a JSON results report in private storage; **PNG** captures without changing a result. Restarting returns to stage 00 and preserves recorded results. If the interface becomes unreadable, force-close the app and restart; note the stage number before switching. With ADB connected:
 

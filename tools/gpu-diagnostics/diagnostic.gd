@@ -7,7 +7,16 @@ const TITLES = [
 	"09 | Directional shadows", "10 | 16 omni lights", "11 | City sky + environment",
 	"12 | City geometry, plain material", "13 | City imported materials",
 	"14 | City safe environment + lights", "15 | City safe + wet shader",
-	"16 | City safe + joystick draw test"
+	"16 | City safe + joystick draw test",
+	"17 | 1 omni light", "18 | 2 omni lights", "19 | 4 omni lights",
+	"20 | 8 omni lights", "21 | 16 omni lights, short range",
+	"22 | 1 spot light", "23 | 16 spot lights",
+	"24 | 16 omni, MSAA off (2D + 3D)",
+	"25 | 16 omni, MSAA 2D off", "26 | 16 omni, MSAA 3D off",
+	"27 | 16 omni, 3D scale 100%", "28 | City safe, no local lights",
+	"29 | City safe + wet, no local lights", "30 | City safe, 1 local light",
+	"31 | City safe, 4 local lights", "32 | City safe + wet + HUD, no local lights",
+	"33 | 16 omni lights, low energy"
 ]
 var stage := 0
 var world: Node3D
@@ -18,11 +27,17 @@ var status: Label
 var profile: String
 var results: Dictionary = {}
 var busy := false
+var baseline_msaa_2d: Viewport.MSAA
+var baseline_msaa_3d: Viewport.MSAA
+var baseline_scale: float
 var report_path := "user://gpu-results-v2.json"
 
 func _ready() -> void:
 	profile = FileAccess.get_file_as_string("res://profile.txt").strip_edges()
 	var vp := get_viewport()
+	baseline_msaa_2d = vp.msaa_2d
+	baseline_msaa_3d = vp.msaa_3d
+	baseline_scale = vp.scaling_3d_scale
 	print("GPU_DIAG profile=", profile, " renderer=", RenderingServer.get_current_rendering_method(),
 		" driver=", RenderingServer.get_current_rendering_driver_name(), " GPU=", RenderingServer.get_video_adapter_name(),
 		" API=", RenderingServer.get_video_adapter_api_version(), " surface=", DisplayServer.window_get_size(),
@@ -115,11 +130,17 @@ func select_stage(index: int) -> void:
 	world = Node3D.new()
 	add_child(world)
 	print("GPU_DIAG stage START ", TITLES[index])
-	if index >= 12:
+	var vp := get_viewport()
+	# Restore the launch profile before every comparison, including Reset.
+	vp.msaa_2d = Viewport.MSAA_DISABLED if index in [24, 25] else baseline_msaa_2d
+	vp.msaa_3d = Viewport.MSAA_DISABLED if index in [24, 26] else baseline_msaa_3d
+	vp.scaling_3d_scale = 1.0 if index == 27 else baseline_scale
+	if (index >= 12 and index <= 16) or (index >= 28 and index <= 32):
 		build_city(index)
 	elif index > 0:
 		build_sample(index)
-	label.text = "%s | %s / %s" % [profile, RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name()]
+	label.text = "%s | %s / %s | %02d" % [profile, RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name(), index]
+	print("GPU_DIAG viewport stage=", index, " msaa2d=", vp.msaa_2d, " msaa3d=", vp.msaa_3d, " scale=", vp.scaling_3d_scale)
 	status.text = "Result: %s  |  Mark OK or BAD; restart returns to 00" % results.get(str(index), "not tested")
 	print("GPU_DIAG stage READY ", index)
 
@@ -183,18 +204,53 @@ func build_sample(index: int) -> void:
 		env.environment.fog_height = 1.0
 		env.environment.fog_height_density = 0.08
 		world.add_child(env)
-	if index == 10:
-		for i in range(16):
-			var lamp := OmniLight3D.new()
-			lamp.position = Vector3(cos(i * TAU / 16.0) * 3.0, 1.6, sin(i * TAU / 16.0) * 3.0)
-			lamp.light_color = Color(0.15, 0.85, 1.0) if i % 2 else Color(1.0, 0.55, 0.24)
-			lamp.light_energy = 2.8
-			lamp.omni_range = 10
-			world.add_child(lamp)
+	# Stage 10 is the unchanged 16-light reproduction; new stages use
+	# the same ring, colors, energy and range unless testing that variable.
+	match index:
+		10, 24, 25, 26, 27:
+			add_sample_lights(16)
+		17:
+			add_sample_lights(1)
+		18:
+			add_sample_lights(2)
+		19:
+			add_sample_lights(4)
+		20:
+			add_sample_lights(8)
+		21:
+			add_sample_lights(16, false, 2.5)
+		22:
+			add_sample_lights(1, true)
+		23:
+			add_sample_lights(16, true)
+		33:
+			add_sample_lights(16, false, 10.0, 0.25)
 	if index == 11:
 		var env := (load("res://game/sector07/environment.tscn") as PackedScene).instantiate() as WorldEnvironment
 		safe_environment(env.environment)
 		world.add_child(env)
+
+func add_sample_lights(count: int, spot: bool = false, radius: float = 10.0, energy: float = 2.8) -> void:
+	for i in range(count):
+		var angle := i * TAU / float(count)
+		var lamp: Light3D
+		if spot:
+			var cone := SpotLight3D.new()
+			cone.spot_range = radius
+			cone.spot_angle = 55.0
+			lamp = cone
+		else:
+			var omni := OmniLight3D.new()
+			omni.omni_range = radius
+			lamp = omni
+		lamp.position = Vector3(cos(angle) * 3.0, 1.6, sin(angle) * 3.0)
+		lamp.light_color = Color(0.15, 0.85, 1.0) if i % 2 else Color(1.0, 0.55, 0.24)
+		lamp.light_energy = energy
+		lamp.shadow_enabled = false
+		world.add_child(lamp)
+		if spot:
+			lamp.look_at(Vector3.ZERO)
+	print("GPU_DIAG sample lights count=", count, " spot=", spot, " range=", radius, " energy=", energy)
 
 func safe_environment(env: Environment) -> void:
 	env.volumetric_fog_enabled = false
@@ -237,9 +293,26 @@ func build_city(index: int) -> void:
 		moon.shadow_enabled = false
 	else:
 		safe_environment(env.environment)
+		var local_limit := -1
+		match index:
+			28, 29, 32:
+				local_limit = 0
+			30:
+				local_limit = 1
+			31:
+				local_limit = 4
+		var local_lights: Array[Light3D] = []
 		for light in lights.get_children():
 			if light is Light3D:
 				light.shadow_enabled = false
+				local_lights.append(light)
+		# Prefer lamps closest to the diagnostic camera for limited-light tests.
+		local_lights.sort_custom(func(a: Light3D, b: Light3D) -> bool:
+			return a.position.distance_squared_to(Vector3(0.6, 1.75, 22.4)) < b.position.distance_squared_to(Vector3(0.6, 1.75, 22.4)))
+		if local_limit >= 0:
+			for i in range(local_limit, local_lights.size()):
+				local_lights[i].free()
+		print("GPU_DIAG city local lights=", lights.get_child_count())
 		moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 		moon.directional_shadow_max_distance = 32.0
 		moon.light_angular_distance = 0.0
@@ -248,7 +321,7 @@ func build_city(index: int) -> void:
 		var plain := StandardMaterial3D.new()
 		plain.albedo_color = Color(0.7, 0.7, 0.7)
 		override_meshes(geometry, plain, false)
-	elif index >= 15:
+	elif index in [15, 16, 29, 32]:
 		override_meshes(geometry, null, true)
 	world.add_child(city)
 	var camera := Camera3D.new()
@@ -256,7 +329,7 @@ func build_city(index: int) -> void:
 	camera.position = Vector3(0.6, 1.75, 22.4)
 	camera.rotation.y = 0.025
 	camera.current = true
-	if index == 16:
+	if index in [16, 32]:
 		var canvas := CanvasLayer.new()
 		world.add_child(canvas)
 		var hud := Control.new()
