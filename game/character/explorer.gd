@@ -16,6 +16,7 @@ var skeleton: Skeleton3D
 const CARRY_POSITION := Vector3(0.025, 1.31, -0.255)
 const CARRY_ROTATION := Vector3(0, 156, -18)
 const PREVIEW_DURATION := 0.78
+signal preview_pulse
 var preview_time := -1.0
 var fire_preview_held := false
 var equipment_anchor := Node3D.new()
@@ -107,9 +108,11 @@ func advance_fire_preview(delta: float) -> void:
 		return
 	var previous_time := preview_time
 	preview_time += delta
+	var pulse_due := previous_time < 0.26 and preview_time >= 0.26
 	# Loop the settled pose and recoil, leaving the raise and lower outside the loop.
 	if fire_preview_held and previous_time < 0.51 and preview_time >= 0.51:
 		preview_time = 0.26 + fposmod(preview_time - 0.51, 0.25)
+		pulse_due = true
 	var raised := smoothstep(0.0, 0.22, preview_time) * (1.0 - smoothstep(0.51, PREVIEW_DURATION, preview_time))
 	var kick := smoothstep(0.26, 0.31, preview_time) * (1.0 - smoothstep(0.31, 0.48, preview_time))
 	if preview_time >= PREVIEW_DURATION or not carrying_equipment or reaching:
@@ -119,6 +122,8 @@ func advance_fire_preview(delta: float) -> void:
 	equipment_anchor.position = CARRY_POSITION + Vector3(0.035, 0.145, -0.052) * raised + Vector3(0, 0.025, 0.038) * kick
 	equipment_anchor.rotation_degrees = CARRY_ROTATION + Vector3(0, -52, 18) * raised + Vector3(0, 0, 9) * kick
 	carry_pose.sync_wrist_targets()
+	if pulse_due and carrying_equipment and not reaching and preview_time >= 0.0:
+		preview_pulse.emit()
 
 func update_carry_pose() -> void:
 	if is_instance_valid(carry_pose):

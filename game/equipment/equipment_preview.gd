@@ -1,8 +1,9 @@
 extends Node3D
 
-# Passive display of the exact Equipment Studio art asset. No combat logic.
+# Display of the exact Equipment Studio art asset; effects are managed separately.
 const MODEL = preload("res://game/equipment/r03.glb")
 var art: Node3D
+var effect_marker: MeshInstance3D
 var carry_anchor: Node3D
 var camera: Camera3D
 var inspecting := false
@@ -12,6 +13,10 @@ func _ready() -> void:
 	art = MODEL.instantiate() as Node3D
 	add_child(art)
 	art.scale = Vector3.ONE * 0.105
+	for mesh in art.find_children("*", "MeshInstance3D", true, false):
+		if str(mesh.name).to_lower().replace(" ", "").replace("_", "") == "solidnosecap":
+			effect_marker = mesh as MeshInstance3D
+			break
 	# Imported motion clips are not activated by the passive preview.
 	for child in art.find_children("*", "AnimationPlayer", true, false):
 		child.stop()
@@ -44,3 +49,8 @@ func _process(delta: float) -> void:
 	if inspecting:
 		inspection_angle = fmod(inspection_angle + delta * 0.55, TAU)
 		rotation.y = 0.2 + inspection_angle
+
+func visual_effect_position() -> Vector3:
+	if is_instance_valid(effect_marker):
+		return effect_marker.to_global(effect_marker.get_aabb().get_center())
+	return global_position

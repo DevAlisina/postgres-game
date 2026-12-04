@@ -20,6 +20,7 @@ const FOOTSTEPS := {
 }
 const Explorer = preload("res://game/character/explorer.gd")
 const EquipmentPreview = preload("res://game/equipment/equipment_preview.gd")
+const EnvironmentPulse = preload("res://game/equipment/environment_pulse.gd")
 
 var camera := Camera3D.new()
 var move_finger := -1
@@ -36,6 +37,7 @@ var view_pitch := 0.0
 var camera_roll := 0.0
 var avatar := Explorer.new()
 var equipment := EquipmentPreview.new()
+var environment_pulse := EnvironmentPulse.new()
 var sprinting := false
 var sprint_weight := 0.0
 var focused_door: AnimatableBody3D
@@ -62,6 +64,8 @@ func _ready() -> void:
 	add_child(avatar)
 	add_child(equipment)
 	equipment.setup(avatar.equipment_anchor, camera)
+	add_child(environment_pulse)
+	avatar.preview_pulse.connect(_on_preview_pulse)
 	footstep.volume_db = -13
 	var bus_index := AudioServer.get_bus_index("Footsteps")
 	if bus_index < 0:
@@ -101,8 +105,13 @@ func _physics_process(delta: float) -> void:
 			focused_door.toggle(self)
 			avatar.reach_for(focused_door.handle)
 	play_steps(delta)
+	environment_pulse.advance(delta)
 	avatar.pose(delta, global_basis.inverse() * get_real_velocity(), is_on_floor(), sprinting)
 	equipment.visible = equipment.inspecting or not avatar.reaching
+
+func _on_preview_pulse() -> void:
+	if not equipment.inspecting and not avatar.reaching:
+		environment_pulse.trigger(equipment.visual_effect_position(), camera, get_rid())
 
 func update_camera(delta: float) -> void:
 	var travel := get_real_velocity()
@@ -147,6 +156,8 @@ func update_fire_preview_input() -> void:
 
 func toggle_equipment_preview() -> void:
 	equipment.set_inspecting(not equipment.inspecting)
+	if equipment.inspecting:
+		environment_pulse.clear()
 	avatar.carrying_equipment = not equipment.inspecting
 	avatar.update_carry_pose()
 

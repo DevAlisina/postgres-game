@@ -12,6 +12,7 @@ func verify() -> void:
 	root.add_child(hud)
 	await process_frame
 	assert(p.equipment.art != null)
+	assert(is_instance_valid(p.equipment.effect_marker))
 	assert(p.avatar.carry_pose.arm_ik.setting_count == 2)
 	p.set_character_quality(0)
 	assert(p.avatar.quality == 0)
@@ -39,6 +40,7 @@ func verify() -> void:
 	assert(p.avatar.preview_time == 0.0 and p.look_finger == -1)
 	var initial := p.avatar.equipment_anchor.transform
 	p.avatar.pose(0.31, Vector3.ZERO, true, false)
+	assert(p.environment_pulse.source_flash.visible)
 	assert(not p.avatar.equipment_anchor.transform.is_equal_approx(initial))
 	await p.avatar.carry_pose.modification_processed
 	for i in range(2):
@@ -55,5 +57,7 @@ func verify() -> void:
 	assert(p.avatar.preview_time >= 0.0)
 	p.avatar.pose(0.30, Vector3.ZERO, true, false)
 	assert(p.avatar.preview_time < 0.0 and p.avatar.equipment_anchor.transform.is_equal_approx(initial))
-	print("PASS: asset, bone attachment, inspection display, touch without camera drag")
+	p.toggle_equipment_preview()
+	assert(not p.environment_pulse.source_flash.visible)
+	print("PASS: asset, bone attachment, inspection display, touch without camera drag, preview flash and clear")
 	quit()
