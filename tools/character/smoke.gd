@@ -72,7 +72,10 @@ func verify() -> void:
 	var counts := [17522, 35247, 68434]
 	for tier in range(3):
 		player.set_character_quality(tier)
-		assert(avatar.quality == tier and avatar.get_child_count() == 1)
+		assert(avatar.quality == tier)
+		assert(is_instance_valid(avatar.model) and avatar.model.get_parent() == avatar)
+		assert(is_instance_valid(avatar.equipment_anchor) and avatar.equipment_anchor.get_parent() == avatar)
+		assert(avatar.get_child_count() == 2, "Expected only the active model and persistent anchor")
 		assert(avatar.skeleton.get_bone_count() == 52)
 		var triangles := 0
 		for mesh in [avatar.body_mesh, avatar.head_mesh]:
