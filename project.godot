@@ -3,7 +3,7 @@ config_version=5
 [application]
 config/name="Postgres Game"
 run/main_scene="res://game/sector07/district.tscn"
-config/features=PackedStringArray("4.4", "Forward Plus")
+config/features=PackedStringArray("4.7", "Forward Plus")
 
 [display]
 window/size/viewport_width=960

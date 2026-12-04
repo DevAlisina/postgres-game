@@ -1,12 +1,12 @@
 # Postgres Game — Sector 07
 
-First-person 3D Android prototype in Godot 4.4.1. The former loading yard, warehouse, service annex and bunker have been replaced by Sector 07: a 50 × 50 metre retro-industrial night district, with 25 geometry chunks, 16 coloured street lights, fog, volumetric fog, glow, screen-space reflections, ambient occlusion, indirect lighting and a custom wet-surface shader.
+First-person 3D Android prototype in Godot 4.7.2. The former loading yard, warehouse, service annex and bunker have been replaced by Sector 07: a 50 × 50 metre retro-industrial night district, with 25 geometry chunks, 16 coloured street lights, fog, volumetric fog, glow, screen-space reflections, ambient occlusion, indirect lighting and a custom wet-surface shader.
 
 Open `project.godot` in Godot and run `game/sector07/district.tscn`. The district geometry, world environment and lights are visible and editable in the editor. The player, HUD, ground and simplified collision bodies are attached at runtime. On desktop, click to capture the mouse, use WASD to move, and press Esc to release the mouse. On Android, drag the left half of the screen to move and the right half to look around.
 
 ## Android builds
 
-Every branch push runs the Android APK workflow (Godot 4.4.1, API 34 target). Forward+ is selected for desktop and mobile. Minimum Android is 9 (API 28), with Vulkan-capable hardware; the advanced effects are GPU intensive. Preview APKs include only ARM64 (arm64-v8a) native libraries to reduce download size; 32-bit and x86 devices are not supported by these builds. Each CI build uses a fresh debug signing key; uninstall a previous CI APK before updating.
+Every branch push runs the Android APK workflow (Godot 4.7.2, API 36 target). Forward+ is selected for desktop and mobile. Minimum Android is 10 (API 29), with Vulkan-capable hardware; the advanced effects are GPU intensive. Preview APKs include only ARM64 (arm64-v8a) native libraries to reduce download size; 32-bit and x86 devices are not supported by these builds. Each CI build uses a fresh debug signing key; uninstall a previous CI APK before updating.
 
 Android currently uses a conservative Forward+ diagnostic profile to work around severe rendering corruption and poor performance reported on Redmi 12C (Mali-G52 MC2). On Android only, viewport stretching renders the final scene at a lower resolution, 3D resolution scale is 0.5 (bilinear), volumetric fog, SSR, SSAO, SSIL, SDFGI and glow are disabled, street lights no longer cast shadows, and the moon uses a simpler shadow. Ordinary fog, emissive materials, light colours, geometry and textures remain. Desktop and CI city previews retain the original environment. The workaround needs verification on the affected phone; it is not a confirmed driver fix.
 
