@@ -17,6 +17,13 @@ uniform float normal_strength = 0.0;
 uniform bool has_roughness_texture = false;
 uniform bool has_metallic_texture = false;
 
+uniform float emissive_spill_strength : hint_range(0.0, 2.0) = 1.0;
+varying vec3 emissive_spill;
+
+void vertex() {
+	emissive_spill = CUSTOM0.rgb;
+}
+
 void fragment() {
 	vec3 base = texture(albedo_texture, UV).rgb * albedo_color.rgb;
 	ALBEDO = base;
@@ -26,5 +33,5 @@ void fragment() {
 	NORMAL_MAP_DEPTH = normal_strength;
 	AO = COLOR.a;
 	AO_LIGHT_AFFECT = 0.25;
-	EMISSION = base * COLOR.rgb * (1.0 - METALLIC) + texture(emission_texture, UV).rgb * emission_color.rgb * emission_energy;
+	EMISSION = base * (COLOR.rgb + emissive_spill * emissive_spill_strength) * (1.0 - METALLIC) + texture(emission_texture, UV).rgb * emission_color.rgb * emission_energy;
 }

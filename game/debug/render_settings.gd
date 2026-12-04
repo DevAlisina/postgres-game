@@ -1,0 +1,66 @@
+extends RefCounted
+## Central runtime settings; no renderer restart or asset baking.
+
+const PATH := "user://debug_settings.cfg"
+const DEFAULTS := {
+	"overlay": false, "scale": 1.0, "msaa": 1, "post_aa": 0,
+	"fps": 0, "vsync": true, "shadows": 1, "atlas": 1024,
+	"shadow_distance": 32.0, "glow": true, "glow_intensity": 0.72,
+	"fog": true, "fog_density": 0.017, "ambient": 0.55,
+	"wetness": 0.78, "emissive_spill": 1.0,
+}
+
+var values := DEFAULTS.duplicate()
+var config_path := "user://debug_settings-test.cfg" if DisplayServer.get_name() == "headless" else PATH
+
+func load_saved() -> void:
+	var file := ConfigFile.new()
+	if file.load(config_path) == OK:
+		for key in DEFAULTS:
+			var value: Variant = file.get_value("render", key, DEFAULTS[key])
+			if typeof(value) == typeof(DEFAULTS[key]):
+				values[key] = value
+	for key in ["overlay", "vsync", "fog", "glow"]:
+		values[key] = bool(values[key])
+	for key in ["scale", "shadow_distance", "glow_intensity", "fog_density", "ambient", "wetness", "emissive_spill"]:
+		var limits: Array = {"scale":[0.5,1.0],"shadow_distance":[10.0,65.0],"glow_intensity":[0.0,2.0],"fog_density":[0.0,0.06],"ambient":[0.0,1.5],"wetness":[0.0,1.0],"emissive_spill":[0.0,2.0]}[key]
+		values[key] = clampf(values[key], limits[0], limits[1])
+	for key in ["msaa","post_aa","fps","shadows","atlas"]:
+		var allowed: Array = {"msaa":[0,1,2,3],"post_aa":[0,1,2],"fps":[0,30,60,90],"shadows":[0,1,2],"atlas":[512,1024,2048,4096]}[key]
+		if not values[key] in allowed:
+			values[key] = DEFAULTS[key]
+
+func save() -> void:
+	var file := ConfigFile.new()
+	for key in values:
+		file.set_value("render", key, values[key])
+	if file.save(config_path) != OK:
+		push_warning("Debug settings could not be saved")
+
+func apply(district: Node, key: String = "") -> void:
+	var vp := district.get_viewport() as Viewport
+	var env: Environment = district.get_node("NightAtmosphere").environment
+	var moon := district.get_node("SoftMoonlight") as DirectionalLight3D
+	if key in ["", "scale"]: vp.scaling_3d_scale = values.scale
+	if key in ["", "msaa"]: vp.msaa_3d = values.msaa
+	if key in ["", "post_aa"]: vp.screen_space_aa = values.post_aa
+	if key in ["", "fps"]: Engine.max_fps = values.fps
+	if key in ["", "vsync"]:
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if values.vsync else DisplayServer.VSYNC_DISABLED)
+	if key in ["", "atlas"]: vp.positional_shadow_atlas_size = values.atlas
+	if key in ["", "shadow_distance"]: moon.directional_shadow_max_distance = values.shadow_distance
+	if key in ["", "shadows"]:
+		moon.shadow_enabled = values.shadows != 0
+		for light in district.get_node("DistrictLights").get_children():
+			light.shadow_enabled = values.shadows == 2 or (values.shadows == 1 and light.name in [&"StreetLight_01", &"StreetLight_02"])
+	if key in ["", "glow"]: env.glow_enabled = values.glow
+	if key in ["", "glow_intensity"]: env.glow_intensity = values.glow_intensity
+	if key in ["", "fog"]: env.fog_enabled = values.fog
+	if key in ["", "fog_density"]: env.fog_density = values.fog_density
+	if key in ["", "ambient"]: env.ambient_light_energy = values.ambient
+	if key in ["", "wetness"]:
+		for mat in district.wet_materials.values():
+			mat.set_shader_parameter("wetness", values.wetness)
+	if key in ["", "emissive_spill"]:
+		for mat in district.wet_materials.values() + district.baked_materials.values():
+			mat.set_shader_parameter("emissive_spill_strength", values.emissive_spill)

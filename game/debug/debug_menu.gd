@@ -1,0 +1,197 @@
+extends CanvasLayer
+
+const Settings = preload("res://game/debug/render_settings.gd")
+const Overlay = preload("res://game/debug/performance_overlay.gd")
+
+var district: Node
+var settings := Settings.new()
+var overlay := Overlay.new()
+var panel := PanelContainer.new()
+var controls: Dictionary = {}
+var column: VBoxContainer
+var opened := false
+var updating := false
+var previous_pause := false
+var previous_mouse := false
+var previous_emulation := false
+
+func _ready() -> void:
+	layer = 50
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().quit_on_go_back = false
+	add_child(overlay)
+	build_menu()
+	settings.load_saved()
+	settings.apply(district)
+	sync_controls()
+	overlay.set_active(settings.values.overlay)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready():
+		toggle_menu()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.physical_keycode == KEY_ESCAPE and event.pressed and not event.echo:
+		get_viewport().set_input_as_handled()
+		toggle_menu()
+
+func toggle_menu() -> void:
+	opened = not opened
+	if opened:
+		previous_pause = get_tree().paused
+		previous_mouse = district.player.mouse_captured
+		previous_emulation = Input.emulate_mouse_from_touch
+		district.player.move_finger = -1
+		district.player.look_finger = -1
+		district.player.stick_offset = Vector2.ZERO
+		district.player.use_queued = false
+		district.player.mouse_captured = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		Input.emulate_mouse_from_touch = true
+		get_tree().paused = true
+		panel.show()
+		overlay.set_active(false)
+	else:
+		panel.hide()
+		settings.save()
+		Input.emulate_mouse_from_touch = previous_emulation
+		get_tree().paused = previous_pause
+		if previous_mouse and not OS.has_feature("mobile"):
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			district.player.mouse_captured = true
+		overlay.set_active(settings.values.overlay)
+
+func build_menu() -> void:
+	add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+	panel.offset_left = -minf(440, get_viewport().get_visible_rect().size.x*0.85)
+	panel.offset_right = -8
+	panel.offset_top = 8
+	panel.offset_bottom = -8
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.055,0.082,0.105,.96)
+	style.set_corner_radius_all(10)
+	style.set_content_margin_all(12)
+	panel.add_theme_stylebox_override("panel",style)
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation",8)
+	panel.add_child(outer)
+	var header := HBoxContainer.new()
+	outer.add_child(header)
+	var title := Label.new()
+	title.text = "SECTOR 07  /  DEBUG"
+	title.add_theme_font_size_override("font_size",20)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var close := Button.new()
+	close.text = "Close"
+	close.pressed.connect(toggle_menu)
+	header.add_child(close)
+	var info := Label.new()
+	info.text = "%s / %s" % [RenderingServer.get_current_rendering_method(),RenderingServer.get_video_adapter_name()]
+	info.modulate = Color("#a0b5c6")
+	outer.add_child(info)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer.add_child(scroll)
+	column = VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation",8)
+	scroll.add_child(column)
+	section("DIAGNOSTICS")
+	toggle("overlay","Performance overlay")
+	section("DISPLAY & RENDERING")
+	choice("scale","Render resolution",["50%","67%","75%","80%","90%","100% Native"],[0.5,0.67,0.75,0.8,0.9,1.0])
+	choice("msaa","MSAA 3D",["Off","2x","4x","8x"],[0,1,2,3])
+	choice("post_aa","Screen-space AA",["Off","FXAA","SMAA"],[0,1,2])
+	choice("fps","Frame limit",["Unlimited","30 FPS","60 FPS","90 FPS"],[0,30,60,90])
+	toggle("vsync","VSync")
+	section("LIGHTING & SHADOWS")
+	choice("shadows","Shadows",["Off","Selected lights","All lights"],[0,1,2])
+	choice("atlas","Local shadow atlas",["512","1024","2048","4096"],[512,1024,2048,4096])
+	slider("shadow_distance","Shadow distance (m)",10,65,1)
+	slider("emissive_spill","Emissive light spill",0,2,.01)
+	section("ATMOSPHERE")
+	toggle("glow","Glow")
+	slider("glow_intensity","Glow intensity",0,2,.01)
+	toggle("fog","Fog")
+	slider("fog_density","Fog density",0,.06,.001)
+	slider("ambient","Ambient light energy",0,1.5,.01)
+	slider("wetness","Surface wetness",0,1,.01)
+	var reset := Button.new()
+	reset.text = "Restore defaults"
+	reset.pressed.connect(func():
+		settings.values = Settings.DEFAULTS.duplicate()
+		settings.apply(district)
+		sync_controls()
+		settings.save()
+	)
+	outer.add_child(reset)
+	panel.hide()
+
+func section(title: String) -> void:
+	var label := Label.new()
+	label.text = title
+	label.modulate = Color("#83b4c4")
+	label.add_theme_font_size_override("font_size",13)
+	column.add_child(label)
+
+func row(title: String) -> HBoxContainer:
+	var box := HBoxContainer.new()
+	var label := Label.new()
+	label.text = title
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(label)
+	column.add_child(box)
+	return box
+
+func toggle(key: String, title: String) -> void:
+	var control := CheckButton.new()
+	row(title).add_child(control)
+	controls[key] = {"node":control}
+	control.toggled.connect(func(value: bool): change(key,value))
+
+func choice(key: String, title: String, labels: Array, values: Array) -> void:
+	var control := OptionButton.new()
+	for label in labels: control.add_item(label)
+	row(title).add_child(control)
+	controls[key] = {"node":control,"options":values}
+	control.item_selected.connect(func(index: int): change(key,values[index]))
+
+func slider(key: String, title: String, low: float, high: float, step: float) -> void:
+	var header := row(title)
+	var value_label := Label.new()
+	header.add_child(value_label)
+	var control := HSlider.new()
+	control.min_value = low
+	control.max_value = high
+	control.step = step
+	control.custom_minimum_size.y = 24
+	column.add_child(control)
+	controls[key] = {"node":control,"label":value_label}
+	control.value_changed.connect(func(value: float):
+		value_label.text = str(snappedf(value,step))
+		change(key,value)
+	)
+
+func change(key: String, value: Variant) -> void:
+	if updating: return
+	settings.values[key] = value
+	settings.apply(district,key)
+
+func sync_controls() -> void:
+	updating = true
+	for key in controls:
+		var entry: Dictionary = controls[key]
+		var control: Control = entry.node
+		if control is CheckButton:
+			control.set_pressed_no_signal(settings.values[key])
+		elif control is OptionButton:
+			var index: int = entry.options.find(settings.values[key])
+			control.select(maxi(0,index))
+		elif control is HSlider:
+			control.set_value_no_signal(settings.values[key])
+			entry.label.text = str(settings.values[key])
+	updating = false

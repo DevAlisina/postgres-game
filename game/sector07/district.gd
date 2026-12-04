@@ -2,6 +2,7 @@ extends Node3D
 
 const Player = preload("res://game/player.gd")
 const HUD = preload("res://game/hud.gd")
+const DebugMenu = preload("res://game/debug/debug_menu.gd")
 const WetSurface = preload("res://game/sector07/wet_surface.gdshader")
 const BakedSurface = preload("res://game/sector07/baked_surface.gdshader")
 const LAYOUT = preload("res://game/sector07/layout.tres")
@@ -36,12 +37,14 @@ func apply_android_render_profile() -> void:
 	moon.light_angular_distance = 0.0
 	var viewport := get_viewport()
 	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-	viewport.scaling_3d_scale = 0.5
+	viewport.scaling_3d_scale = 1.0
 	print("Android Mobile profile: ", RenderingServer.get_current_rendering_method(),
 		" / ", RenderingServer.get_video_adapter_name(), " / ",
 		RenderingServer.get_video_adapter_api_version())
 
 func _ready() -> void:
+	if not OS.is_debug_build():
+		get_tree().quit_on_go_back = true
 	apply_city_materials($Sector07Geometry)
 	create_collision()
 	player.position = LAYOUT.spawn
@@ -53,6 +56,11 @@ func _ready() -> void:
 	hud.player = player
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(hud)
+	if OS.is_debug_build():
+		var debug_menu := DebugMenu.new()
+		debug_menu.name = "DebugMenu"
+		debug_menu.district = self
+		add_child(debug_menu)
 	if DisplayServer.get_name() != "headless":
 		var ambience := AudioStreamPlayer.new()
 		ambience.stream = preload("res://game/audio/hum.wav")
@@ -68,7 +76,7 @@ func apply_city_materials(node: Node) -> void:
 			var original := instance.mesh.surface_get_material(index) as StandardMaterial3D
 			if original == null:
 				continue
-			if not (instance.mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_COLOR):
+			if not (instance.mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_COLOR) or not (instance.mesh.surface_get_format(index) & Mesh.ARRAY_FORMAT_CUSTOM0):
 				push_error("City mesh is missing baked vertex lighting: " + str(instance.name))
 				continue
 			var material_name := original.resource_name.to_lower()

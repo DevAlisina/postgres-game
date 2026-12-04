@@ -2,6 +2,7 @@ config_version=5
 
 [application]
 config/name="Postgres Game"
+config/quit_on_go_back=false
 run/main_scene="res://game/sector07/district.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 
@@ -9,7 +10,7 @@ config/features=PackedStringArray("4.7", "Mobile")
 window/size/viewport_width=960
 window/size/viewport_height=540
 window/stretch/mode="canvas_items"
-window/stretch/mode.android="viewport"
+window/stretch/mode.android="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=4
 window/frame_pacing/android/enable_frame_pacing=false
@@ -29,7 +30,7 @@ anti_aliasing/quality/msaa_3d.android=1
 rendering_device/vsync/swapchain_image_count.android=2
 rendering_device/vsync/frame_queue_size.android=1
 scaling_3d/mode.android=0
-scaling_3d/scale.android=0.5
+scaling_3d/scale.android=1.0
 lights_and_shadows/directional_shadow/size.mobile=1024
 lights_and_shadows/positional_shadow/atlas_size.mobile=1024
 reflections/reflection_atlas/reflection_size=128

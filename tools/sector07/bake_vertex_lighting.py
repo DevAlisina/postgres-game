@@ -103,7 +103,5 @@ for i,(primitive, pos, nor) in enumerate(zip(primitives,positions,normals)):
     if i%40==0: print("Baked surfaces",i+1,"/",len(primitives),"samples",len(cache),flush=True)
 payload = hashlib.sha256(raw).hexdigest()+"\n"+base64.b64encode(zlib.compress(colors,9)).decode()+"\n"
 (root / "game/sector07/vertex_lighting.b64").write_text(payload)
-# Generate the ready-to-import asset without modifying original geometry.
-import runpy
-runpy.run_path(str(root / "tools/sector07/apply_vertex_lighting.py"),run_name="__main__")
+# Run bake_emissive_lighting.py as well, then apply_vertex_lighting.py to assemble the asset.
 print("Bake complete:",len(cache),"unique irradiance samples",flush=True)

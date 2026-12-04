@@ -6,6 +6,8 @@ uniform sampler2D normal_texture : hint_normal, filter_linear_mipmap_anisotropic
 uniform float wetness : hint_range(0.0, 1.0) = 0.78;
 uniform float dry_roughness : hint_range(0.0, 1.0) = 0.86;
 varying vec3 world_position;
+uniform float emissive_spill_strength : hint_range(0.0, 2.0) = 1.0;
+varying vec3 emissive_spill;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -20,6 +22,7 @@ float noise(vec2 p) {
 }
 
 void vertex() {
+	emissive_spill = CUSTOM0.rgb;
 	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
@@ -35,5 +38,5 @@ void fragment() {
 	NORMAL_MAP_DEPTH = mix(0.68, 0.19, wet);
 	AO = COLOR.a;
 	AO_LIGHT_AFFECT = 0.25;
-	EMISSION = ALBEDO * COLOR.rgb;
+	EMISSION = ALBEDO * (COLOR.rgb + emissive_spill * emissive_spill_strength);
 }

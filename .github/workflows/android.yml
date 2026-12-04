@@ -16,7 +16,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -123,7 +123,8 @@ jobs:
             sudo apt-get install -y p7zip-full
           fi
           cd build
-          7z a -t7z -mx=7 -m0=lzma2 -md=256m -mmt=2 -ms=on postgres-game.7z postgres-game.apk
+          # Ultra + explicit deeper match search: not just the old preset with a new level.
+          7z a -t7z -mx=9 -m0=lzma2:d=256m:fb=273:mc=256 -mmt=2 -ms=on postgres-game.7z postgres-game.apk
           7z t postgres-game.7z
 
           # Verify the extracted APK is identical to the signed original.
