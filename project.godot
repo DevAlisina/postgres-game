@@ -2,6 +2,7 @@ config_version=5
 
 [application]
 config/name="Postgres Game"
+config/icon="res://game/art/project_icon.svg"
 config/quit_on_go_back=false
 run/main_scene="res://game/sector07/district.tscn"
 config/features=PackedStringArray("4.7", "Mobile")

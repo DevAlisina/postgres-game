@@ -100,21 +100,39 @@ jobs:
       - name: Restore baked city lighting
         run: python3 tools/sector07/apply_vertex_lighting.py
 
-      - name: Export and verify installable APK
+      - name: Import project and run smoke tests
         run: |
           godot --headless --path . --editor --import
           timeout 90s godot --headless --path . --script tools/sector07/smoke.gd
           timeout 45s godot --headless --path . --script tools/character/smoke.gd
+          timeout 45s godot --headless --path . --script tools/equipment_smoke.gd
+          timeout 45s godot --headless --path . --script tools/test_environment_pulse.gd
           godot --headless --path . --quit-after 10 2>&1 | tee "$RUNNER_TEMP/godot-smoke.log"
           if grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script' "$RUNNER_TEMP/godot-smoke.log"; then
             exit 1
           fi
+      - name: Export and verify installable APK
+        run: |
           mkdir -p build
           for attempt in 1 2 3; do
-            if godot --headless --path . --export-debug Android build/postgres-game.apk; then
+            echo "::group::Godot Android export attempt $attempt"
+            if timeout --kill-after=30s 12m godot --headless --path . --export-debug Android build/postgres-game.apk; then
+              echo "::endgroup::"
               break
+            else
+              result=$?
             fi
-            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "::endgroup::"
+            echo "::warning::Android export attempt $attempt exited with status $result"
+            # Godot buffers the Gradle subprocess output. Show the daemon's
+            # latest log on failure so a stalled export has actionable diagnostics.
+            daemon_log="$(find "$HOME/.gradle/daemon" -name 'daemon-*.out.log' -type f -printf '%T@ %p\n' 2>/dev/null | sort -nr | sed -n '1s/^[^ ]* //p' || true)"
+            if [ -n "$daemon_log" ]; then
+              echo "::group::Gradle daemon log (last 100 lines)"
+              tail -n 100 "$daemon_log"
+              echo "::endgroup::"
+            fi
+            if [ "$attempt" -eq 3 ]; then exit "$result"; fi
             rm -f build/postgres-game.apk
             sleep "$((attempt * 12))"
           done
