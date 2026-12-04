@@ -100,6 +100,7 @@ func _physics_process(delta: float) -> void:
 			avatar.reach_for(focused_door.handle)
 	play_steps(delta)
 	avatar.pose(delta, global_basis.inverse() * get_real_velocity(), is_on_floor(), sprinting)
+	equipment.visible = equipment.inspecting or not avatar.reaching
 
 func update_camera(delta: float) -> void:
 	var travel := get_real_velocity()
@@ -136,6 +137,8 @@ func equipment_button_center() -> Vector2:
 
 func toggle_equipment_preview() -> void:
 	equipment.set_inspecting(not equipment.inspecting)
+	avatar.carrying_equipment = not equipment.inspecting
+	avatar.update_carry_pose()
 
 func interaction_rect() -> Rect2:
 	var screen := get_viewport().get_visible_rect().size

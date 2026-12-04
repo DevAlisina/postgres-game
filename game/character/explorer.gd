@@ -14,7 +14,9 @@ var quality := 1
 var model: Node3D
 var skeleton: Skeleton3D
 var equipment_anchor := Node3D.new()
-var equipment_bone := -1
+const EquipmentCarry = preload("res://game/character/equipment_carry.gd")
+var carry_pose: SkeletonModifier3D
+var carrying_equipment := true
 var animator: AnimationPlayer
 var body_mesh: MeshInstance3D
 var head_mesh: MeshInstance3D
@@ -29,6 +31,8 @@ var light_parameters: Dictionary = {}
 func _ready() -> void:
 	equipment_anchor.name = "EquipmentAnchor"
 	add_child(equipment_anchor)
+	equipment_anchor.position = Vector3(0.025, 1.31, -0.315)
+	equipment_anchor.rotation_degrees = Vector3(0, 156, -18)
 	set_quality(quality)
 
 func set_quality(value: int) -> void:
@@ -59,8 +63,6 @@ func set_quality(value: int) -> void:
 	model = new_model
 	animator = new_animator
 	skeleton = new_skeleton
-	equipment_bone = skeleton.find_bone("Hand.R")
-	skeleton.skeleton_updated.connect(update_equipment_anchor)
 	body_mesh = new_body
 	head_mesh = new_head
 	quality = value
@@ -85,19 +87,20 @@ func set_quality(value: int) -> void:
 	animator.speed_scale = playback_rate
 	animator.seek(previous_phase * animator.current_animation_length, true)
 	animator.advance(0.0)
-	update_equipment_anchor()
+	carry_pose = EquipmentCarry.new()
+	carry_pose.bind(skeleton, equipment_anchor)
+	skeleton.add_child(carry_pose)
+	update_carry_pose()
 
-func update_equipment_anchor() -> void:
-	if equipment_bone < 0 or not is_instance_valid(skeleton):
-		return
-	var pose_in_world := skeleton.global_transform * skeleton.get_bone_global_pose(equipment_bone)
-	# Keep the display at its own scale across all Explorer quality levels.
-	equipment_anchor.global_transform = pose_in_world.orthonormalized()
+func update_carry_pose() -> void:
+	if is_instance_valid(carry_pose):
+		carry_pose.active = carrying_equipment and not reaching
 
 func reach_for(_target: Node3D) -> void:
 	if not is_instance_valid(animator):
 		return
 	reaching = true
+	update_carry_pose()
 	active_clip = "Reach"
 	playback_rate = 1.0
 	animator.speed_scale = 1.0
@@ -112,6 +115,7 @@ func pose(delta: float, local_velocity: Vector3, grounded: bool, sprinting: bool
 		if animator.is_playing():
 			return
 		reaching = false
+		update_carry_pose()
 	var clip := "Idle"
 	var target_rate := 1.0
 	if grounded and speed > 0.12:
