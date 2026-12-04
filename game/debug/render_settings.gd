@@ -9,15 +9,15 @@ const DEFAULTS := {
 	"fog": true, "fog_density": 0.017, "ambient": 0.55,
 	"wetness": 0.78, "emissive_spill": 1.0,
 	"reflection_quality": 2, "normal_detail": true, "dynamic_lights": 4,
-	"occlusion": true, "lod_threshold": 1.5, "backface": true, "character_quality": 1,
+	"occlusion": true, "lod_threshold": 1.5, "backface": true, "character_quality": 1, "character_fast_lighting": true,
 }
 
 const PROFILES := {
-	"potato": {"character_quality":0,"occlusion":true,"lod_threshold":4.0,"backface":true,"scale":0.5,"msaa":0,"post_aa":0,"shadows":0,"glow":false,"normal_detail":false,"reflection_quality":0,"dynamic_lights":0},
-	"low": {"character_quality":0,"occlusion":true,"lod_threshold":2.5,"backface":true,"scale":0.75,"msaa":0,"post_aa":0,"shadows":0,"glow":true,"normal_detail":false,"reflection_quality":1,"dynamic_lights":2},
-	"medium": {"character_quality":1,"occlusion":true,"lod_threshold":1.5,"backface":true,"scale":1.0,"msaa":1,"post_aa":0,"shadows":0,"glow":true,"normal_detail":true,"reflection_quality":2,"dynamic_lights":4},
-	"high": {"character_quality":2,"occlusion":true,"lod_threshold":1.0,"backface":true,"scale":1.0,"msaa":2,"post_aa":0,"shadows":1,"glow":true,"normal_detail":true,"reflection_quality":3,"dynamic_lights":8},
-	"ultra": {"character_quality":2,"occlusion":true,"lod_threshold":0.5,"backface":true,"scale":1.0,"msaa":3,"post_aa":0,"shadows":2,"glow":true,"normal_detail":true,"reflection_quality":3,"dynamic_lights":16},
+	"potato": {"character_fast_lighting":true,"character_quality":0,"occlusion":true,"lod_threshold":4.0,"backface":true,"scale":0.5,"msaa":0,"post_aa":0,"shadows":0,"glow":false,"normal_detail":false,"reflection_quality":0,"dynamic_lights":0},
+	"low": {"character_fast_lighting":true,"character_quality":0,"occlusion":true,"lod_threshold":2.5,"backface":true,"scale":0.75,"msaa":0,"post_aa":0,"shadows":0,"glow":true,"normal_detail":false,"reflection_quality":1,"dynamic_lights":2},
+	"medium": {"character_fast_lighting":true,"character_quality":1,"occlusion":true,"lod_threshold":1.5,"backface":true,"scale":1.0,"msaa":1,"post_aa":0,"shadows":0,"glow":true,"normal_detail":true,"reflection_quality":2,"dynamic_lights":4},
+	"high": {"character_fast_lighting":true,"character_quality":2,"occlusion":true,"lod_threshold":1.0,"backface":true,"scale":1.0,"msaa":2,"post_aa":0,"shadows":1,"glow":true,"normal_detail":true,"reflection_quality":3,"dynamic_lights":8},
+	"ultra": {"character_fast_lighting":true,"character_quality":2,"occlusion":true,"lod_threshold":0.5,"backface":true,"scale":1.0,"msaa":3,"post_aa":0,"shadows":2,"glow":true,"normal_detail":true,"reflection_quality":3,"dynamic_lights":16},
 }
 var values := DEFAULTS.duplicate()
 
@@ -59,7 +59,7 @@ func load_saved() -> void:
 				if match_previous:
 					values.character_quality = profile.character_quality
 					break
-	for key in ["overlay", "vsync", "fog", "glow", "normal_detail", "occlusion", "backface"]:
+	for key in ["overlay", "vsync", "fog", "glow", "normal_detail", "occlusion", "backface", "character_fast_lighting"]:
 		values[key] = bool(values[key])
 	for key in ["scale", "shadow_distance", "glow_intensity", "fog_density", "ambient", "wetness", "emissive_spill", "lod_threshold"]:
 		var limits: Array = {"scale":[0.5,1.0],"shadow_distance":[10.0,65.0],"glow_intensity":[0.0,2.0],"fog_density":[0.0,0.06],"ambient":[0.0,1.5],"wetness":[0.0,1.0],"emissive_spill":[0.0,2.0],"lod_threshold":[0.0,4.0]}[key]
@@ -111,7 +111,7 @@ func apply(district: Node, key: String = "") -> void:
 			mat.set_shader_parameter("wetness", values.wetness)
 			mat.set_shader_parameter("normal_detail", values.normal_detail)
 			mat.set_shader_parameter("reflection_quality", values.reflection_quality)
-	if key in ["", "dynamic_lights", "shadows"]:
+	if key in ["", "dynamic_lights", "shadows", "ambient"]:
 		district.dynamic_light_budget = values.dynamic_lights
 		district.update_dynamic_lights(district.player.position if not district.player.is_inside_tree() else district.player.global_position)
 	if key in ["", "occlusion", "lod_threshold", "backface"]:
@@ -119,3 +119,6 @@ func apply(district: Node, key: String = "") -> void:
 
 	if key in ["", "character_quality"]:
 		district.player.set_character_quality(values.character_quality)
+
+	if key in ["", "character_fast_lighting"]:
+		district.player.avatar.set_fast_lighting(values.character_fast_lighting)

@@ -10,6 +10,47 @@ func tick(count: int) -> void:
 	for i in range(count):
 		await physics_frame
 
+# CPU skinning of the actual imported body: detect near-plane intersections
+# rather than relying on draw calls or on the unposed mesh AABB.
+func check_eye_clearance(player: CharacterBody3D) -> void:
+	var avatar = player.avatar
+	var mesh: MeshInstance3D = avatar.body_mesh
+	var arrays := mesh.mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+	var transforms: Array[Transform3D] = []
+	var skeleton: Skeleton3D = avatar.skeleton
+	skeleton.force_update_all_bone_transforms()
+	for i in range(mesh.skin.get_bind_count()):
+		var bone := mesh.skin.get_bind_bone(i)
+		if bone < 0:
+			bone = skeleton.find_bone(mesh.skin.get_bind_name(i))
+		transforms.append(player.global_transform.affine_inverse() * skeleton.global_transform * skeleton.get_bone_global_pose(bone) * mesh.skin.get_bind_pose(i))
+	var stride := bones.size() / vertices.size()
+	var posed := PackedVector3Array()
+	posed.resize(vertices.size())
+	for i in range(vertices.size()):
+		var point := Vector3.ZERO
+		for j in range(stride):
+			var index := i * stride + j
+			if weights[index] > 0.0:
+				point += (transforms[bones[index]] * vertices[i]) * weights[index]
+		posed[i] = point
+	for pitch in [0.0, -45.0, -70.0, -83.0]:
+		var basis := Basis(Vector3.RIGHT, deg_to_rad(pitch))
+		var start: Vector3 = player.camera.position
+		# Central sightline plus samples inside the handset frustum. The center
+		# needs greater clearance; off-axis limbs may legitimately be closer.
+		for x in [-0.65, 0.0, 0.65]:
+			for y in [-0.28, 0.0, 0.28]:
+				var distance := 0.14 if x == 0.0 and y == 0.0 else 0.08
+				var end := start + basis * Vector3(x, y, -1).normalized() * distance
+				for j in range(0, indices.size(), 3):
+					var hit: Variant = Geometry3D.segment_intersects_triangle(start, end, posed[indices[j]], posed[indices[j+1]], posed[indices[j+2]])
+					assert(hit == null, "Body clips eye ray at pitch " + str(pitch))
+
 func verify() -> void:
 	var floor_body := StaticBody3D.new()
 	var floor_shape := CollisionShape3D.new()
@@ -23,6 +64,9 @@ func verify() -> void:
 	root.add_child(player)
 	await tick(8)
 	assert(player.is_on_floor())
+	assert(player.camera.keep_aspect == Camera3D.KEEP_WIDTH)
+	assert(is_equal_approx(player.camera.fov, Player.BASE_FOV))
+	assert(is_equal_approx(player.camera.position.z, -Player.EYE_FORWARD))
 	var avatar = player.avatar
 	assert(avatar.skeleton.get_bone_count() == 52)
 	var counts := [17522, 35247, 68434]
@@ -36,6 +80,11 @@ func verify() -> void:
 			triangles += mesh.mesh.surface_get_array_index_len(0) / 3
 		assert(triangles == counts[tier])
 		assert(avatar.head_mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+		assert(avatar.body_mesh.material_override == avatar.fast_material)
+		avatar.set_fast_lighting(false)
+		assert(avatar.body_mesh.material_override == null)
+		avatar.set_fast_lighting(true)
+		check_eye_clearance(player)
 		for clip in ["Idle", "Walk", "Run", "Reach"]:
 			assert(avatar.animator.has_animation(clip))
 			assert(avatar.animator.get_animation(clip).get_track_count() > 20)
@@ -44,7 +93,7 @@ func verify() -> void:
 		assert(material.albedo_texture.get_width() == [1024, 2048, 4096][tier])
 		var image := material.albedo_texture.get_image()
 		assert(image.has_mipmaps() and image.is_compressed())
-	print("Three V08 quality tiers: exact triangle counts, textures, 52 bones, 4 clips and two surfaces verified.")
+	print("Three V08 quality tiers: counts, textures, 52 bones, 4 clips, material A/B and eye clearance verified.")
 	player.set_character_quality(0)
 	player.stick_offset = Vector2(0, -Player.STICK_RADIUS * 0.55)
 	await tick(50)
@@ -61,9 +110,12 @@ func verify() -> void:
 		for side in range(2):
 			var index: int = avatar.skeleton.find_bone("Hand." + ["L", "R"][side])
 			var wrist: Vector3 = avatar.skeleton.to_global(avatar.skeleton.get_bone_global_pose(index).origin)
-			var screen := player.camera.unproject_position(wrist)
-			if not player.camera.is_position_behind(wrist) and root.get_visible_rect().has_point(screen):
+			# Evaluate the actual handset aspect independently of the headless window.
+			var point := player.camera.to_local(wrist)
+			var tangent := tan(deg_to_rad(player.camera.fov * 0.5))
+			if point.z < -player.camera.near and absf(point.x / point.z) <= tangent and absf(point.y / point.z) <= tangent / (2201.0 / 960.0):
 				visible[side] = true
+	check_eye_clearance(player)
 	assert(visible == [true, true], "Both hands must enter the sprint view: " + str(visible))
 	player.stick_offset = Vector2(0, -Player.STICK_RADIUS * 0.80)
 	await tick(3)

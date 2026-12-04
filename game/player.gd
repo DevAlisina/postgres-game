@@ -7,8 +7,11 @@ const RUN_EXIT := 0.73
 const RUN_FORWARD_CONE := 0.75
 const SENSITIVITY := 0.003
 const STICK_RADIUS := 62.0
-const EYE_HEIGHT := 1.57
-const BASE_FOV := 70.0
+# V08 iris centers: source Y=7.008, Z=0.411 at 1.78 m model scale.
+# A small forward clearance keeps the first-person near plane out of clothing.
+const EYE_HEIGHT := 1.624
+const EYE_FORWARD := 0.145
+const BASE_FOV := 110.0 # horizontal, independent of mobile screen aspect
 const FOOTSTEPS := {
 	"asphalt": preload("res://game/audio/asphalt.wav"),
 	"concrete": preload("res://game/audio/concrete.wav"),
@@ -45,7 +48,8 @@ func _ready() -> void:
 	collision.shape = capsule
 	collision.position.y = 0.875
 	add_child(collision)
-	camera.position.y = EYE_HEIGHT
+	camera.position = Vector3(0, EYE_HEIGHT, -EYE_FORWARD)
+	camera.keep_aspect = Camera3D.KEEP_WIDTH
 	camera.fov = BASE_FOV
 	camera.near = 0.055
 	camera.current = true
@@ -104,13 +108,13 @@ func update_camera(delta: float) -> void:
 	stride_phase = fmod(stride_phase + speed * delta * PI / step_length, TAU)
 
 	var local_speed := global_basis.inverse() * travel
-	var side_sway := sin(stride_phase) * lerpf(0.012, 0.022, sprint_weight) * stride_weight
-	var step_bob := (0.5 - 0.5 * cos(stride_phase * 2.0)) * lerpf(0.022, 0.045, sprint_weight) * stride_weight
+	var side_sway := sin(stride_phase) * lerpf(0.006, 0.012, sprint_weight) * stride_weight
+	var step_bob := (0.5 - 0.5 * cos(stride_phase * 2.0)) * lerpf(0.009, 0.021, sprint_weight) * stride_weight
 	var rise := clampf(travel.y * 0.025, -0.045, 0.055)
-	camera.position = camera.position.lerp(Vector3(side_sway, EYE_HEIGHT + step_bob - rise - 0.06 * sprint_weight, -0.015 * sprint_weight), blend)
+	camera.position = camera.position.lerp(Vector3(side_sway, EYE_HEIGHT + step_bob - rise - 0.035 * sprint_weight, -EYE_FORWARD - 0.020 * sprint_weight), blend)
 	camera_roll = lerpf(camera_roll, -local_speed.x * 0.004 + side_sway * 0.13, blend)
 	camera.rotation = Vector3(view_pitch, 0.0, camera_roll)
-	camera.fov = lerpf(camera.fov, BASE_FOV + 1.5 * stride_weight + 5.0 * sprint_weight, blend)
+	camera.fov = lerpf(camera.fov, BASE_FOV + 3.0 * sprint_weight, blend)
 	reverb.wet = lerpf(reverb.wet, 0.28 if global_position.y < -1.7 else 0.0, blend)
 
 func update_door_focus() -> void:

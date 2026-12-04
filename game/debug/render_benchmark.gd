@@ -263,6 +263,7 @@ func run(legacy_suite: bool = false, geometry_suite: bool = true) -> void:
 	district.add_child(camera)
 	camera.near = district.player.camera.near
 	camera.far = district.player.camera.far
+	camera.keep_aspect = district.player.camera.keep_aspect
 	camera.fov = district.player.camera.fov
 	var current: Transform3D = district.player.camera.global_transform
 	camera.make_current()
@@ -298,6 +299,7 @@ func run(legacy_suite: bool = false, geometry_suite: bool = true) -> void:
 			result["camera_position"] = str(camera.global_position)
 			result["camera_basis"] = str(camera.global_basis)
 			result["camera_fov"] = camera.fov
+			result["camera_fov_axis"] = "horizontal" if camera.keep_aspect == Camera3D.KEEP_WIDTH else "vertical"
 			result["complete"] = not cancel_requested
 			report.results.append(result)
 		if cancel_requested: break

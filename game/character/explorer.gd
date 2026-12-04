@@ -6,6 +6,7 @@ const MODEL_PATHS := [
 	"res://game/character/explorer_medium.glb",
 	"res://game/character/explorer_high.glb",
 ]
+const FirstPersonShader = preload("res://game/character/first_person.gdshader")
 const MODEL_SCALE := 1.78 / 7.6796875
 const WALK_REFERENCE := 1.22 # m/s implied by the authored stance path at 1x
 const RUN_REFERENCE := 2.80
@@ -18,6 +19,10 @@ var head_mesh: MeshInstance3D
 var active_clip := "Idle"
 var playback_rate := 1.0
 var reaching := false
+var fast_lighting := true
+var fast_material := ShaderMaterial.new()
+var light_parameters: Dictionary = {}
+
 
 func _ready() -> void:
 	set_quality(quality)
@@ -59,6 +64,13 @@ func set_quality(value: int) -> void:
 	# Retain the real complete head geometry for shadows and other character use;
 	# never draw it into the eyes of the local player.
 	head_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	var original := body_mesh.mesh.surface_get_material(0) as StandardMaterial3D
+	fast_material.shader = FirstPersonShader
+	fast_material.set_shader_parameter("albedo_atlas", original.albedo_texture)
+	for parameter in light_parameters:
+		fast_material.set_shader_parameter(parameter, light_parameters[parameter])
+	set_fast_lighting(fast_lighting)
+	tune_sprint_arms()
 	animator.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
 	for clip in ["Idle", "Walk", "Run"]:
 		animator.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
@@ -107,3 +119,57 @@ func pose(delta: float, local_velocity: Vector3, grounded: bool, sprinting: bool
 	else:
 		playback_rate = lerpf(playback_rate, target_rate, 1.0 - exp(-12.0 * delta))
 		animator.speed_scale = playback_rate
+
+func set_fast_lighting(enabled: bool) -> void:
+	fast_lighting = enabled
+	if is_instance_valid(body_mesh):
+		body_mesh.material_override = fast_material if enabled else null
+
+func update_lighting(environment: Environment, moon: DirectionalLight3D, lights: Array) -> void:
+	var ambient := environment.ambient_light_color
+	var moon_color := moon.light_color
+	# Approximate diffuse energy; no material-dependent BRDF is evaluated.
+	light_parameters = {
+		"ambient_rgb": Vector3(ambient.r, ambient.g, ambient.b) * environment.ambient_light_energy * 1.35,
+		"moon_rgb": Vector3(moon_color.r, moon_color.g, moon_color.b) * moon.light_energy,
+		"moon_direction": moon.global_basis.z.normalized(),
+	}
+	for i in range(2):
+		var prefix := "lamp_a" if i == 0 else "lamp_b"
+		if i < lights.size() and lights[i] is OmniLight3D:
+			var light := lights[i] as OmniLight3D
+			var pos := light.global_position
+			var color := light.light_color
+			light_parameters[prefix + "_position_range"] = Vector4(pos.x, pos.y, pos.z, light.omni_range)
+			light_parameters[prefix + "_rgb"] = Vector3(color.r, color.g, color.b) * light.light_energy
+		else:
+			light_parameters[prefix + "_position_range"] = Vector4.ZERO
+			light_parameters[prefix + "_rgb"] = Vector3.ZERO
+	if is_instance_valid(body_mesh):
+		for parameter in light_parameters:
+			fast_material.set_shader_parameter(parameter, light_parameters[parameter])
+
+# Preserve the source gait and finger articulation. Raise the advancing upper
+# arm into the new horizontal-FOV eye camera, with no shift at the rear swing.
+func tune_sprint_arms() -> void:
+	var library := animator.get_animation_library("").duplicate() as AnimationLibrary
+	var run := animator.get_animation("Run").duplicate() as Animation
+	for side in ["L", "R"]:
+		for joint in ["UpperArm", "Forearm"]:
+			var bone_name: String = joint + "." + side
+			var bone := skeleton.find_bone(bone_name)
+			var parent := skeleton.get_bone_parent(bone)
+			var axis := (skeleton.get_bone_global_rest(parent).basis.inverse() * Vector3.RIGHT).normalized()
+			for track in range(run.get_track_count()):
+				if run.track_get_type(track) != Animation.TYPE_ROTATION_3D or str(run.track_get_path(track).get_subname(0)) != bone_name:
+					continue
+				for key in range(run.track_get_key_count(track)):
+					var phase := run.track_get_key_time(track, key) / run.length + (0.5 if side == "R" else 0.0)
+					var advance := 0.5 - 0.5 * cos(TAU * phase)
+					var rotation: Quaternion = run.track_get_key_value(track, key)
+					var angle := -42.0 if joint == "UpperArm" else 32.0
+					run.track_set_key_value(track, key, Quaternion(axis, deg_to_rad(angle) * advance) * rotation)
+	library.remove_animation("Run")
+	library.add_animation("Run", run)
+	animator.remove_animation_library("")
+	animator.add_animation_library("", library)
