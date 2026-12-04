@@ -33,3 +33,33 @@ The GitHub Linux runner renders using Mesa software Vulkan (lavapipe) and Xvfb, 
 - `tools/sector07/`: original procedural source and asset conversion script. Run `npm install --no-save @napi-rs/canvas` outside the Godot resource tree, then `node tools/sector07/generate.cjs` to regenerate geometry and textures. Update scene light positions if the source layout changes.
 
 The library meshes are visual assets; add collision shapes to new module instances as needed. The assembled district has simplified collision, not fully interactive building interiors. The new urban art is generated specifically for this project. Existing player clothing textures: Poly Haven (CC0) [denim](https://polyhaven.com/a/denim_fabric_03) and [leather](https://polyhaven.com/a/brown_leather).
+
+## Android GPU diagnostics
+
+The Android-only city profile now requests 2x MSAA for both canvas and 3D, disables Android Swappy frame pacing for diagnosis, and requests FIFO VSync, double buffering and a single queued frame. Actual swapchain image count is constrained by the Android driver. These are experimental workarounds, not a confirmed fix. The desktop profile remains unchanged. MSAA may raise GPU cost.
+
+Use the [Android GPU Diagnostics workflow](https://github.com/DevAlisina/postgres-game/actions/workflows/android-gpu-diagnostics.yml) to build a small separate ARM64 APK without the city assets. The engine itself still contributes to its download size. The workflow builds the combined profile on the initial push and allows selecting one profile per manual run. The diagnostic package is separate from the game; uninstall an older **diagnostic** APK before installing a new CI variant if signatures differ.
+
+| Profile | Test |
+| --- | --- |
+| forward-baseline | Native size, Forward+, normal synchronization, no MSAA |
+| forward-msaa | Native size, Forward+, 2x canvas and 3D MSAA |
+| forward-no-swappy | Native size, disable Android frame pacing |
+| forward-double-buffer | Native size, request two swapchain images and one queued frame |
+| forward-viewport | Lower resolution viewport stretch |
+| forward-portrait | Portrait surface instead of landscape |
+| forward-combined | Match the city's experimental Android render settings |
+| mobile | Mobile/Vulkan comparison |
+| compatibility | Compatibility/OpenGL comparison |
+
+Each APK shows a 2D color pattern (including alpha blending) for four seconds, then a rotating 3D cube with the same overlay. After each stage it saves a Godot viewport PNG in private app storage and logs GPU, renderer, API, and dimensions. Compare these files with Android screenshots to isolate whether the issue exists upstream of presentation. With ADB connected (USB or wireless debugging), after the capture completes:
+
+```sh
+adb logcat -d -s godot > gpu-log.txt
+# Use the full capture path printed in the GPU_DIAG log if different.
+adb exec-out run-as org.loadingyard.gpudiagnostics cat files/gpu-2d.png > gpu-2d.png
+adb exec-out run-as org.loadingyard.gpudiagnostics cat files/gpu-3d.png > gpu-3d.png
+adb exec-out screencap -p > android-screen.png
+```
+
+References: [Godot #115217](https://github.com/godotengine/godot/issues/115217), [#106182](https://github.com/godotengine/godot/issues/106182), [Mali MSAA fix #114785](https://github.com/godotengine/godot/pull/114785). The reported hardware differs; the workarounds must be verified on the Redmi 12C itself.

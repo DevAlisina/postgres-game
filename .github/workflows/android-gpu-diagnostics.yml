@@ -1,0 +1,143 @@
+name: Android GPU Diagnostics
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/gpu-diagnostics/**'
+      - '.github/workflows/android-gpu-diagnostics.yml'
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: GPU test profile (one APK per run)
+        type: choice
+        required: true
+        default: forward-combined
+        options:
+          - forward-combined
+          - forward-baseline
+          - forward-msaa
+          - forward-no-swappy
+          - forward-double-buffer
+          - forward-viewport
+          - forward-portrait
+          - mobile
+          - compatibility
+
+permissions:
+  contents: read
+
+env:
+  GPU_PROFILE: ${{ inputs.profile || 'forward-combined' }}
+  GODOT_VERSION: 4.7.2
+  ANDROID_BUILD_TOOLS: 36.1.0
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare isolated diagnostic project
+        run: python3 tools/gpu-diagnostics/prepare.py "$RUNNER_TEMP/gpu-project" "$GPU_PROFILE"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ""
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;${ANDROID_BUILD_TOOLS}"
+
+      - name: Install Godot and Android export template
+        working-directory: ${{ runner.temp }}/gpu-project
+        run: |
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          curl --fail --silent --show-error --location --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
+          curl --fail --silent --show-error --location --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -o "$RUNNER_TEMP/templates.tpz"
+
+          mkdir -p "$RUNNER_TEMP/godot-bin" android/build
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot-bin"
+          mv "$RUNNER_TEMP/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$RUNNER_TEMP/godot-bin/godot"
+          echo "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
+
+          template_dir="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$template_dir"
+          unzip -q -j "$RUNNER_TEMP/templates.tpz" 'templates/android_source.zip' 'templates/android_debug.apk' -d "$template_dir"
+          unzip -q "$template_dir/android_source.zip" -d android/build
+          printf '%s' "${GODOT_VERSION}.stable" > android/.build_version
+
+      - name: Configure SDK paths and debug signing
+        run: |
+          mkdir -p "$HOME/.config/godot" "$HOME/.android"
+          keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android \
+            -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname 'CN=Postgres Game CI, O=Android, C=US'
+          cat > "$HOME/.config/godot/editor_settings-4.7.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
+          SETTINGS
+          {
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
+          } >> "$GITHUB_ENV"
+
+      - name: Configure fallback for rate-limited Maven dependency
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/postgres-maven.gradle" <<'GRADLE'
+          gradle.beforeProject { project ->
+              [project.buildscript.repositories, project.repositories].each { repositories ->
+                  repositories.maven {
+                      name = "ErrorProneCentralMirror"
+                      url = project.uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                      content { includeModule("com.google.errorprone", "error_prone_annotations") }
+                  }
+                  def mirror = repositories.named("ErrorProneCentralMirror").get()
+                  repositories.remove(mirror)
+                  repositories.addFirst(mirror)
+              }
+          }
+          GRADLE
+
+      - name: Export and verify diagnostic APK
+        working-directory: ${{ runner.temp }}/gpu-project
+        run: |
+          set -o pipefail
+          godot --headless --path . --editor --import
+          godot --headless --path . --quit-after 10 2>&1 | tee "$RUNNER_TEMP/gpu-diagnostic-smoke.log"
+          grep -F 'GPU_DIAG headless scene OK' "$RUNNER_TEMP/gpu-diagnostic-smoke.log"
+          if grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script' "$RUNNER_TEMP/gpu-diagnostic-smoke.log"; then exit 1; fi
+          mkdir -p build
+          for attempt in 1 2 3; do
+            if godot --headless --path . --export-debug Android "build/gpu-${GPU_PROFILE}.apk"; then break; fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            rm -f "build/gpu-${GPU_PROFILE}.apk"
+            sleep "$((attempt * 12))"
+          done
+          apk="build/gpu-${GPU_PROFILE}.apk"
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          "$tools/apksigner" verify --verbose "$apk"
+          manifest="$("$tools/aapt" dump badging "$apk")"
+          grep -Fx "sdkVersion:'29'" <<< "$manifest"
+          grep -Fx "targetSdkVersion:'36'" <<< "$manifest"
+          grep -F "package: name='org.loadingyard.gpudiagnostics'" <<< "$manifest"
+          abis="$(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && $3 ~ /\.so$/ {print $2}' | sort -u)"
+          test "$abis" = "arm64-v8a"
+          ls -lh "$apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gpu-${{ env.GPU_PROFILE }}
+          path: ${{ runner.temp }}/gpu-project/build/gpu-*.apk
+          compression-level: 0
+          if-no-files-found: error
