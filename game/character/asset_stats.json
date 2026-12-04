@@ -1,0 +1,50 @@
+{
+  "low": {
+    "triangles": 17522,
+    "body_triangles": 11374,
+    "head_triangles": 6148,
+    "surfaces": 2,
+    "bones": 52,
+    "atlas_size": 1024,
+    "animations": [
+      "Idle",
+      "Reach",
+      "Run",
+      "Walk"
+    ],
+    "glb_bytes": 1105768,
+    "sha256": "288cb3d7c478f85c88e6df50003c207b85e9bd72fbb3e1ff00ab9a8beb66421f"
+  },
+  "medium": {
+    "triangles": 35247,
+    "body_triangles": 21747,
+    "head_triangles": 13500,
+    "surfaces": 2,
+    "bones": 52,
+    "atlas_size": 2048,
+    "animations": [
+      "Idle",
+      "Reach",
+      "Run",
+      "Walk"
+    ],
+    "glb_bytes": 1845720,
+    "sha256": "23ca0c55c3f74d8545209f202c871b56a3d8e6f6fb52036e488c5a19efb7b899"
+  },
+  "high": {
+    "triangles": 68434,
+    "body_triangles": 41374,
+    "head_triangles": 27060,
+    "surfaces": 2,
+    "bones": 52,
+    "atlas_size": 4096,
+    "animations": [
+      "Idle",
+      "Reach",
+      "Run",
+      "Walk"
+    ],
+    "glb_bytes": 3217032,
+    "sha256": "bde46377adb1a3b33eb1036596920f8859540e4f1dbb27dc9fae52a6c78a67ab"
+  }
+}

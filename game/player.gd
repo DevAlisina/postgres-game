@@ -1,6 +1,10 @@
 extends CharacterBody3D
 
-const SPEED := 5.5
+const WALK_SPEED := 1.65
+const RUN_SPEED := 3.60
+const RUN_ENTER := 0.88
+const RUN_EXIT := 0.73
+const RUN_FORWARD_CONE := 0.75
 const SENSITIVITY := 0.003
 const STICK_RADIUS := 62.0
 const EYE_HEIGHT := 1.57
@@ -11,7 +15,7 @@ const FOOTSTEPS := {
 	"grass": preload("res://game/audio/grass.wav"),
 	"metal": preload("res://game/audio/metal.wav"),
 }
-const Workwear = preload("res://game/workwear.gd")
+const Explorer = preload("res://game/character/explorer.gd")
 
 var camera := Camera3D.new()
 var move_finger := -1
@@ -24,7 +28,9 @@ var stride_phase := 0.0
 var stride_weight := 0.0
 var view_pitch := 0.0
 var camera_roll := 0.0
-var workwear := Workwear.new()
+var avatar := Explorer.new()
+var sprinting := false
+var sprint_weight := 0.0
 var focused_door: AnimatableBody3D
 var footstep := AudioStreamPlayer.new()
 var footstep_distance := 0.0
@@ -45,7 +51,7 @@ func _ready() -> void:
 	camera.current = true
 	add_child(camera)
 	floor_snap_length = 0.35
-	add_child(workwear)
+	add_child(avatar)
 	footstep.volume_db = -13
 	var bus_index := AudioServer.get_bus_index("Footsteps")
 	if bus_index < 0:
@@ -67,11 +73,13 @@ func _physics_process(delta: float) -> void:
 		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
 	)
 	var touch_strength := stick_offset.length() / STICK_RADIUS
-	var touch_move := stick_offset.normalized() * smoothstep(0.09, 1.0, touch_strength)
+	var touch_move := stick_offset.normalized() * smoothstep(0.09, RUN_ENTER, touch_strength)
 	var movement := (keyboard + touch_move).limit_length()
+	sprinting = wants_sprint(stick_offset, keyboard, Input.is_physical_key_pressed(KEY_SHIFT))
 	var direction := transform.basis * Vector3(movement.x, 0.0, movement.y)
-	velocity.x = move_toward(velocity.x, direction.x * SPEED, 20.0 * delta)
-	velocity.z = move_toward(velocity.z, direction.z * SPEED, 20.0 * delta)
+	var max_speed := RUN_SPEED if sprinting else WALK_SPEED
+	velocity.x = move_toward(velocity.x, direction.x * max_speed, 11.0 * delta)
+	velocity.z = move_toward(velocity.z, direction.z * max_speed, 11.0 * delta)
 	if not is_on_floor():
 		velocity.y -= 19.0 * delta
 	move_and_slide()
@@ -81,27 +89,28 @@ func _physics_process(delta: float) -> void:
 		use_queued = false
 		if is_instance_valid(focused_door):
 			focused_door.toggle(self)
-			workwear.reach_for(focused_door.handle)
+			avatar.reach_for(focused_door.handle)
 	play_steps(delta)
-	update_foot_grounding()
-	workwear.pose(delta, stride_phase, stride_weight)
+	avatar.pose(delta, global_basis.inverse() * get_real_velocity(), is_on_floor(), sprinting)
 
 func update_camera(delta: float) -> void:
 	var travel := get_real_velocity()
 	var speed := Vector2(travel.x, travel.z).length()
 	var blend := 1.0 - exp(-12.0 * delta)
-	var gait := clampf(speed / SPEED, 0.0, 1.0) if is_on_floor() else 0.0
+	var gait := clampf(speed / WALK_SPEED, 0.0, 1.0) if is_on_floor() else 0.0
+	sprint_weight = lerpf(sprint_weight, clampf((speed-WALK_SPEED)/(RUN_SPEED-WALK_SPEED),0.0,1.0) if sprinting and is_on_floor() else 0.0,blend)
 	stride_weight = lerpf(stride_weight, gait, blend)
-	stride_phase = fmod(stride_phase + speed * delta * 1.75, TAU)
+	var step_length := lerpf(0.61, 0.98, sprint_weight)
+	stride_phase = fmod(stride_phase + speed * delta * PI / step_length, TAU)
 
 	var local_speed := global_basis.inverse() * travel
-	var side_sway := sin(stride_phase) * 0.032 * stride_weight
-	var step_bob := (0.5 - 0.5 * cos(stride_phase * 2.0)) * 0.064 * stride_weight
+	var side_sway := sin(stride_phase) * lerpf(0.012, 0.022, sprint_weight) * stride_weight
+	var step_bob := (0.5 - 0.5 * cos(stride_phase * 2.0)) * lerpf(0.022, 0.045, sprint_weight) * stride_weight
 	var rise := clampf(travel.y * 0.025, -0.045, 0.055)
-	camera.position = camera.position.lerp(Vector3(side_sway, EYE_HEIGHT + step_bob - rise, 0), blend)
+	camera.position = camera.position.lerp(Vector3(side_sway, EYE_HEIGHT + step_bob - rise - 0.06 * sprint_weight, -0.015 * sprint_weight), blend)
 	camera_roll = lerpf(camera_roll, -local_speed.x * 0.004 + side_sway * 0.13, blend)
 	camera.rotation = Vector3(view_pitch, 0.0, camera_roll)
-	camera.fov = lerpf(camera.fov, BASE_FOV + 2.5 * stride_weight, blend)
+	camera.fov = lerpf(camera.fov, BASE_FOV + 1.5 * stride_weight + 5.0 * sprint_weight, blend)
 	reverb.wet = lerpf(reverb.wet, 0.28 if global_position.y < -1.7 else 0.0, blend)
 
 func update_door_focus() -> void:
@@ -117,26 +126,23 @@ func interaction_rect() -> Rect2:
 	var screen := get_viewport().get_visible_rect().size
 	return Rect2(Vector2(screen.x - 170.0, screen.y - 130.0), Vector2(145.0, 56.0))
 
-func update_foot_grounding() -> void:
-	if not is_on_floor():
-		workwear.sole_adjustments = Vector2.ZERO
-		return
-	for i in range(2):
-		var side := -1.0 if i == 0 else 1.0
-		var foot_z := -0.07 + sin(stride_phase + i * PI) * 0.23 * stride_weight
-		var foot := global_transform * Vector3(side * 0.118, 0.0, foot_z)
-		var query := PhysicsRayQueryParameters3D.create(foot + Vector3.UP * 0.35,
-			foot - Vector3.UP * 0.34, 1, [get_rid()])
-		var result := get_world_3d().direct_space_state.intersect_ray(query)
-		workwear.sole_adjustments[i] = 0.0 if result.is_empty() else clampf(result.position.y - foot.y, -0.09, 0.13)
+func wants_sprint(offset: Vector2, keyboard: Vector2, shift: bool) -> bool:
+	# Hysteresis keeps the mode from flickering at the outer ring.
+	var threshold := RUN_EXIT if sprinting else RUN_ENTER
+	var touch_run := offset.length() >= STICK_RADIUS * threshold and offset.normalized().y <= -RUN_FORWARD_CONE
+	var keyboard_run := shift and keyboard.y < 0.0 and keyboard.normalized().y <= -RUN_FORWARD_CONE
+	return (touch_run or keyboard_run) and (keyboard + offset / STICK_RADIUS).y < -0.1
+
+func set_character_quality(quality: int) -> void:
+	avatar.set_quality(quality)
 
 func play_steps(delta: float) -> void:
 	var real_speed := Vector2(get_real_velocity().x, get_real_velocity().z).length()
 	if not is_on_floor() or real_speed < 0.45:
-		footstep_distance = 0.52
+		footstep_distance = 0.0
 		return
 	footstep_distance += real_speed * delta
-	if footstep_distance < PI / 1.75:
+	if footstep_distance < lerpf(0.61, 0.98, sprint_weight):
 		return
 	footstep_distance = 0.0
 	var ray := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 0.2,
@@ -155,6 +161,7 @@ func _notification(what: int) -> void:
 		move_finger = -1
 		look_finger = -1
 		stick_offset = Vector2.ZERO
+		sprinting = false
 		mouse_captured = false
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
