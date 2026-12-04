@@ -38,7 +38,7 @@ The library meshes are visual assets; add collision shapes to new module instanc
 
 The Android-only city profile now requests 2x MSAA for both canvas and 3D, disables Android Swappy frame pacing for diagnosis, and requests FIFO VSync, double buffering and a single queued frame. Actual swapchain image count is constrained by the Android driver. These are experimental workarounds, not a confirmed fix. The desktop profile remains unchanged. MSAA may raise GPU cost.
 
-Use the [Android GPU Diagnostics workflow](https://github.com/DevAlisina/postgres-game/actions/workflows/android-gpu-diagnostics.yml) to build a small separate ARM64 APK without the city assets. The engine itself still contributes to its download size. The workflow builds the combined profile on the initial push and allows selecting one profile per manual run. The diagnostic package is separate from the game; uninstall an older **diagnostic** APK before installing a new CI variant if signatures differ.
+Use the [Android GPU Diagnostics workflow](https://github.com/DevAlisina/postgres-game/actions/workflows/android-gpu-diagnostics.yml) to build a separate ARM64 APK with only the assembled district and extracted material samples, not the full module library. The engine and district still contribute to its download size. The workflow builds the combined profile on the initial push and allows selecting one profile per manual run. The diagnostic package is separate from the game; uninstall an older **diagnostic** APK before installing a new CI variant if signatures differ.
 
 | Profile | Test |
 | --- | --- |
@@ -52,13 +52,14 @@ Use the [Android GPU Diagnostics workflow](https://github.com/DevAlisina/postgre
 | mobile | Mobile/Vulkan comparison |
 | compatibility | Compatibility/OpenGL comparison |
 
-Each APK shows a 2D color pattern (including alpha blending) for four seconds, then a rotating 3D cube with the same overlay. After each stage it saves a Godot viewport PNG in private app storage and logs GPU, renderer, API, and dimensions. Compare these files with Android screenshots to isolate whether the issue exists upstream of presentation. With ADB connected (USB or wireless debugging), after the capture completes:
+Each APK starts in stage 00 (the 2D color pattern). Use the stage dropdown, Prev/Next, or Reset to select any of the 17 stages. They cover a basic cube, raw and VRAM-compressed copies of the same asphalt image, normal mapping, metallic/roughness, emission, the actual wet shader, fog, shadows, 16 omni lights, the city sky/environment on a cube, the real district geometry with a plain override, imported materials, the city safe profile, wet shader, and a joystick drawing test. Sample stages 02–07 build on the texture test; 08–11 are separate tests on the cube; 12–16 build on the real district. The plain override does not prevent the GLB textures from being loaded, but avoids sampling them in its material. No player controller, collision or audio is used.
+
+Record **OK** or **BAD** for each stage. The app saves a viewport PNG and a JSON results report in private storage; **PNG** captures without changing a result. Restarting returns to stage 00 and preserves recorded results. If the interface becomes unreadable, force-close the app and restart; note the stage number before switching. With ADB connected:
 
 ```sh
 adb logcat -d -s godot > gpu-log.txt
-# Use the full capture path printed in the GPU_DIAG log if different.
-adb exec-out run-as org.loadingyard.gpudiagnostics cat files/gpu-2d.png > gpu-2d.png
-adb exec-out run-as org.loadingyard.gpudiagnostics cat files/gpu-3d.png > gpu-3d.png
+adb exec-out run-as org.loadingyard.gpudiagnostics cat files/gpu-results-v2.json > gpu-results.json
+adb exec-out run-as org.loadingyard.gpudiagnostics cat files/gpu-stage-03.png > gpu-stage-03.png
 adb exec-out screencap -p > android-screen.png
 ```
 
