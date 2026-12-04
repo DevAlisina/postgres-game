@@ -15,10 +15,23 @@ var model: Node3D
 var skeleton: Skeleton3D
 const CARRY_POSITION := Vector3(0.025, 1.31, -0.255)
 const CARRY_ROTATION := Vector3(0, 156, -18)
-const PREVIEW_DURATION := 0.78
+const FIRE_INTERVAL := 0.092 # ~652 RPM tactical rifle cadence
+const READY_RISE_TIME := 0.14
+const READY_HOLD_TIME := 0.28
+const RECOIL_POS_STIFFNESS := 260.0
+const RECOIL_POS_DAMPING := 24.0
+const RECOIL_ROT_STIFFNESS := 240.0
+const RECOIL_ROT_DAMPING := 22.0
 signal preview_pulse
 var preview_time := -1.0
 var fire_preview_held := false
+var fire_cooldown := 0.0
+var ready_hold := 0.0
+var ready_weight := 0.0
+var recoil_pos := Vector3.ZERO
+var recoil_pos_vel := Vector3.ZERO
+var recoil_rot := Vector3.ZERO
+var recoil_rot_vel := Vector3.ZERO
 var equipment_anchor := Node3D.new()
 const EquipmentCarry = preload("res://game/character/equipment_carry.gd")
 var carry_pose: EquipmentCarry
@@ -102,28 +115,82 @@ func set_quality(value: int) -> void:
 func play_fire_preview() -> void:
 	if carrying_equipment and not reaching and preview_time < 0.0:
 		preview_time = 0.0
+		fire_cooldown = 0.0
+		ready_hold = READY_HOLD_TIME
+
+func trigger_shot() -> void:
+	ready_hold = READY_HOLD_TIME
+	# Sharp backward/upward impulse with slight per-shot horizontal and roll variance.
+	recoil_pos_vel += Vector3(
+		randf_range(-0.14, 0.14),
+		randf_range(0.32, 0.44),
+		randf_range(0.68, 0.88)
+	)
+	recoil_rot_vel += Vector3(
+		randf_range(-16.0, 16.0),
+		randf_range(-28.0, 28.0),
+		randf_range(115.0, 155.0)
+	)
+	preview_pulse.emit()
 
 func advance_fire_preview(delta: float) -> void:
-	if preview_time < 0.0:
-		return
-	var previous_time := preview_time
-	preview_time += delta
-	var pulse_due := previous_time < 0.26 and preview_time >= 0.26
-	# Loop the settled pose and recoil, leaving the raise and lower outside the loop.
-	if fire_preview_held and previous_time < 0.51 and preview_time >= 0.51:
-		preview_time = 0.26 + fposmod(preview_time - 0.51, 0.25)
-		pulse_due = true
-	var raised := smoothstep(0.0, 0.22, preview_time) * (1.0 - smoothstep(0.51, PREVIEW_DURATION, preview_time))
-	var kick := smoothstep(0.26, 0.31, preview_time) * (1.0 - smoothstep(0.31, 0.48, preview_time))
-	if preview_time >= PREVIEW_DURATION or not carrying_equipment or reaching:
+	if not carrying_equipment or reaching:
 		preview_time = -1.0
-		raised = 0.0
-		kick = 0.0
-	equipment_anchor.position = CARRY_POSITION + Vector3(0.035, 0.145, -0.052) * raised + Vector3(0, 0.025, 0.038) * kick
-	equipment_anchor.rotation_degrees = CARRY_ROTATION + Vector3(0, -52, 18) * raised + Vector3(0, 0, 9) * kick
+		fire_cooldown = 0.0
+		ready_hold = 0.0
+		ready_weight = 0.0
+		recoil_pos = Vector3.ZERO
+		recoil_pos_vel = Vector3.ZERO
+		recoil_rot = Vector3.ZERO
+		recoil_rot_vel = Vector3.ZERO
+		equipment_anchor.position = CARRY_POSITION
+		equipment_anchor.rotation_degrees = CARRY_ROTATION
+		carry_pose.sync_wrist_targets()
+		return
+
+	if preview_time >= 0.0:
+		preview_time += delta
+		if fire_preview_held:
+			ready_hold = READY_HOLD_TIME
+		else:
+			ready_hold = maxf(0.0, ready_hold - delta)
+
+		if preview_time >= READY_RISE_TIME:
+			fire_cooldown -= delta
+			while fire_cooldown <= 0.0 and (fire_preview_held or preview_time - delta < READY_RISE_TIME):
+				trigger_shot()
+				fire_cooldown += FIRE_INTERVAL
+				if not fire_preview_held:
+					break
+			if not fire_preview_held:
+				fire_cooldown = maxf(fire_cooldown, 0.0)
+
+		if not fire_preview_held and ready_hold <= 0.0:
+			preview_time = -1.0
+
+	var target_ready := 1.0 if preview_time >= 0.0 else 0.0
+	ready_weight = lerpf(ready_weight, target_ready, 1.0 - exp(-18.0 * delta))
+
+	# Damped harmonic spring for weapon recoil recovery.
+	var step := minf(delta, 0.033)
+	var pos_acc := -RECOIL_POS_STIFFNESS * recoil_pos - RECOIL_POS_DAMPING * recoil_pos_vel
+	recoil_pos_vel += pos_acc * step
+	recoil_pos += recoil_pos_vel * step
+
+	var rot_acc := -RECOIL_ROT_STIFFNESS * recoil_rot - RECOIL_ROT_DAMPING * recoil_rot_vel
+	recoil_rot_vel += rot_acc * step
+	recoil_rot += recoil_rot_vel * step
+
+	if ready_weight < 0.001 and recoil_pos.length_squared() < 0.000001 and recoil_rot.length_squared() < 0.0001:
+		ready_weight = 0.0
+		recoil_pos = Vector3.ZERO
+		recoil_pos_vel = Vector3.ZERO
+		recoil_rot = Vector3.ZERO
+		recoil_rot_vel = Vector3.ZERO
+
+	equipment_anchor.position = CARRY_POSITION + Vector3(0.035, 0.145, -0.052) * ready_weight + recoil_pos
+	equipment_anchor.rotation_degrees = CARRY_ROTATION + Vector3(0, -52, 18) * ready_weight + recoil_rot
 	carry_pose.sync_wrist_targets()
-	if pulse_due and carrying_equipment and not reaching and preview_time >= 0.0:
-		preview_pulse.emit()
 
 func update_carry_pose() -> void:
 	if is_instance_valid(carry_pose):
