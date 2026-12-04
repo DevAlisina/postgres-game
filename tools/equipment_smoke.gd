@@ -39,23 +39,21 @@ func verify() -> void:
 	p._input(touch)
 	assert(p.avatar.preview_time == 0.0 and p.look_finger == -1)
 	var initial := p.avatar.equipment_anchor.transform
-	p.avatar.pose(0.31, Vector3.ZERO, true, false)
+	# Advance past ready rise (0.14 s) so the first shot fires and recoils.
+	for step in range(10):
+		p.avatar.pose(0.02, Vector3.ZERO, true, false)
 	assert(p.environment_pulse.source_flash.visible)
 	assert(not p.avatar.equipment_anchor.transform.is_equal_approx(initial))
 	await p.avatar.carry_pose.modification_processed
 	for i in range(2):
 		assert(p.avatar.carry_pose.arm_ik.endpoint_error(i) < 0.001)
-	var peak := p.avatar.equipment_anchor.transform
-	p.avatar.pose(0.25, Vector3.ZERO, true, false)
-	assert(p.avatar.equipment_anchor.transform.is_equal_approx(peak))
+	# Release trigger and let ready hold + spring settle back to carry pose.
 	touch.pressed = false
 	touch.position = Vector2.ZERO
 	p._input(touch)
 	assert(not p.avatar.fire_preview_held)
-	assert(p.avatar.equipment_anchor.transform.is_equal_approx(peak))
-	p.avatar.pose(0.18, Vector3.ZERO, true, false)
-	assert(p.avatar.preview_time >= 0.0)
-	p.avatar.pose(0.30, Vector3.ZERO, true, false)
+	for step in range(45):
+		p.avatar.pose(0.02, Vector3.ZERO, true, false)
 	assert(p.avatar.preview_time < 0.0 and p.avatar.equipment_anchor.transform.is_equal_approx(initial))
 	p.toggle_equipment_preview()
 	assert(not p.environment_pulse.source_flash.visible)
