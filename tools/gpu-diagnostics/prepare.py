@@ -37,6 +37,8 @@ window/frame_pacing/android/enable_frame_pacing={str(not no_swappy).lower()}
 window/vsync/vsync_mode=1
 
 [rendering]
+# Android export requires ETC2/ASTC even for projects without imported textures.
+textures/vram_compression/import_etc2_astc=true
 renderer/rendering_method="{renderer}"
 renderer/rendering_method.mobile="{renderer}"
 anti_aliasing/quality/msaa_2d={int(msaa)}
