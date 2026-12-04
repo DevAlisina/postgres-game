@@ -24,6 +24,8 @@ const EquipmentPreview = preload("res://game/equipment/equipment_preview.gd")
 var camera := Camera3D.new()
 var move_finger := -1
 var look_finger := -1
+var fire_finger := -1
+var fire_mouse_held := false
 var stick_origin := Vector2.ZERO
 var stick_offset := Vector2.ZERO
 var mouse_captured := false
@@ -135,6 +137,14 @@ func equipment_button_center() -> Vector2:
 	var screen := get_viewport().get_visible_rect().size
 	return Vector2(screen.x - 64.0, screen.y * 0.5)
 
+func fire_button_center() -> Vector2:
+	return equipment_button_center() + Vector2(-88, 0)
+
+func update_fire_preview_input() -> void:
+	avatar.fire_preview_held = fire_finger != -1 or fire_mouse_held
+	if avatar.fire_preview_held:
+		avatar.play_fire_preview()
+
 func toggle_equipment_preview() -> void:
 	equipment.set_inspecting(not equipment.inspecting)
 	avatar.carrying_equipment = not equipment.inspecting
@@ -176,6 +186,9 @@ func play_steps(delta: float) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		fire_finger = -1
+		fire_mouse_held = false
+		avatar.fire_preview_held = false
 		move_finger = -1
 		look_finger = -1
 		stick_offset = Vector2.ZERO
@@ -187,6 +200,12 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		touch_seen = true
 		if event.pressed:
+			if event.position.distance_to(fire_button_center()) <= 32.0:
+				if fire_finger == -1:
+					fire_finger = event.index
+					update_fire_preview_input()
+				get_viewport().set_input_as_handled()
+				return
 			if event.position.distance_to(equipment_button_center()) <= 34.0:
 				toggle_equipment_preview()
 				get_viewport().set_input_as_handled()
@@ -202,6 +221,11 @@ func _input(event: InputEvent) -> void:
 			elif look_finger == -1:
 				look_finger = event.index
 		else:
+			if event.index == fire_finger:
+				fire_finger = -1
+				update_fire_preview_input()
+				get_viewport().set_input_as_handled()
+				return
 			if event.index == move_finger:
 				move_finger = -1
 				stick_offset = Vector2.ZERO
@@ -218,8 +242,17 @@ func _input(event: InputEvent) -> void:
 		toggle_equipment_preview()
 	elif event is InputEventKey and event.physical_keycode == KEY_E and event.pressed and not event.echo:
 		use_queued = true
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if not mouse_captured and event.position.distance_to(equipment_button_center()) <= 34.0:
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if not event.pressed:
+			fire_mouse_held = false
+			update_fire_preview_input()
+			return
+		if mouse_captured or event.position.distance_to(fire_button_center()) <= 32.0:
+			fire_mouse_held = true
+			update_fire_preview_input()
+			get_viewport().set_input_as_handled()
+			return
+		if event.position.distance_to(equipment_button_center()) <= 34.0:
 			toggle_equipment_preview()
 			get_viewport().set_input_as_handled()
 			return

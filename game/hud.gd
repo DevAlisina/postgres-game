@@ -12,6 +12,17 @@ func _draw() -> void:
 	var center := screen * 0.5
 	var equipment_center: Vector2 = player.equipment_button_center()
 	var active: bool = player.equipment.inspecting
+	var fire_center: Vector2 = player.fire_button_center()
+	var fire_color := Color("#75d6cf") if player.avatar.preview_time >= 0.0 else Color("#b4c5ce")
+	if active or player.avatar.reaching:
+		fire_color.a = 0.35
+	draw_circle(fire_center, 32, Color(0.04, 0.08, 0.1, 0.82), true, -1, true)
+	draw_arc(fire_center, 32, 0, TAU, 48, fire_color, 2, true)
+	draw_arc(fire_center, 9, 0, TAU, 32, fire_color, 2, true)
+	for axis in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		draw_line(fire_center + axis * 6, fire_center + axis * 14, fire_color, 2, true)
+	draw_string(ThemeDB.fallback_font, fire_center + Vector2(-40,55),
+		"Fire", HORIZONTAL_ALIGNMENT_CENTER, 80, 13, fire_color)
 	draw_circle(equipment_center, 32.0, Color(0.04, 0.08, 0.1, 0.82), true, -1.0, true)
 	draw_arc(equipment_center, 32.0, 0.0, TAU, 48,
 		Color("#75d6cf") if active else Color("#b4c5ce"), 2.0, true)

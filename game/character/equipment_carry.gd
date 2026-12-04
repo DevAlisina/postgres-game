@@ -5,7 +5,8 @@ const AvatarArmIK = preload("res://game/character/avatar_arm_ik.gd")
 var arm_ik: AvatarArmIK
 var anchor: Node3D
 var arms: Array[PackedInt32Array] = []
-var wrist_markers := [Vector3(-0.173, -0.095, -0.030), Vector3(0.224, -0.048, -0.021)]
+# Imported R/L chains lie on avatar -X/+X. The front and rear sockets follow that order.
+var wrist_markers := [Vector3(0.151, -0.022, -0.071), Vector3(-0.199, -0.066, -0.056)]
 var finger_rotations: Dictionary[int, Quaternion] = {}
 var target_markers: Array[Marker3D] = []
 var pole_markers: Array[Marker3D] = []
@@ -25,7 +26,7 @@ func bind(rig: Skeleton3D, prop_anchor: Node3D) -> void:
 		var curl_axis := Vector3.BACK if side == "L" else Vector3.FORWARD
 		var curl_weight := {"Thumb": 1.0, "Index": 0.85, "Middle": 1.0, "Ring": 1.06, "Little": 1.1}
 		for digit in curl_weight:
-			var angles := [10.0, 15.0] if digit == "Thumb" else ([24.0, 42.0, 27.0] if side == "R" else [24.0, 39.0, 25.0])
+			var angles := [10.0, 15.0] if digit == "Thumb" else ([32.0, 49.0, 22.0] if side == "L" else [35.0, 60.0, 36.0])
 			for joint in range(angles.size()):
 				var bone := rig.find_bone("%s.%02d.%s" % [digit, joint + 1, side])
 				if bone < 0:
@@ -60,6 +61,10 @@ func bind(rig: Skeleton3D, prop_anchor: Node3D) -> void:
 		push_error("Could not configure avatar arm IK")
 		arm_ik.active = false
 
+func sync_wrist_targets() -> void:
+	for i in range(target_markers.size()):
+		target_markers[i].global_position = anchor.to_global(wrist_markers[i])
+
 func set_carry_active(enabled: bool) -> void:
 	active = enabled
 	if is_instance_valid(arm_ik):
@@ -74,8 +79,8 @@ func _process_modification() -> void:
 		var arm := arms[index]
 		if arm.has(-1):
 			continue
-		var wrist_direction := Vector3(0.68, 0.04, 0.73) if index == 0 else Vector3(-0.08, 0.18, 1)
-		var palm_normal := Vector3(0.14, 0.72, -0.68) if index == 0 else Vector3(0, 0.86, -0.50)
+		var wrist_direction := Vector3(0.32, 0.13, 0.94) if index == 1 else Vector3(-0.05, 0.08, 1)
+		var palm_normal := Vector3(0.95, -0.08, -0.30) if index == 1 else Vector3(0, 1, -0.06)
 		orient_wrist(rig, arm[2], to_rig.basis * anchor.global_basis, wrist_direction, palm_normal, index)
 	for bone in finger_rotations:
 		rig.set_bone_pose_rotation(bone, finger_rotations[bone])

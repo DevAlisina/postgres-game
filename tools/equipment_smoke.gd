@@ -12,11 +12,11 @@ func verify() -> void:
 	root.add_child(hud)
 	await process_frame
 	assert(p.equipment.art != null)
-	assert(p.avatar.equipment_bone >= 0)
+	assert(p.avatar.carry_pose.arm_ik.setting_count == 2)
 	p.set_character_quality(0)
 	assert(p.avatar.quality == 0)
 	assert(p.equipment.get_parent() == p.avatar.equipment_anchor)
-	assert(p.avatar.equipment_bone >= 0)
+	assert(p.avatar.carry_pose.arm_ik.setting_count == 2)
 	assert(p.equipment.get_parent() == p.avatar.equipment_anchor)
 	assert(not p.equipment.inspecting)
 	var touch := InputEventScreenTouch.new()
@@ -34,5 +34,26 @@ func verify() -> void:
 	p._input(touch)
 	assert(not p.equipment.inspecting)
 	assert(p.equipment.get_parent() == p.avatar.equipment_anchor)
+	touch.position = p.fire_button_center()
+	p._input(touch)
+	assert(p.avatar.preview_time == 0.0 and p.look_finger == -1)
+	var initial := p.avatar.equipment_anchor.transform
+	p.avatar.pose(0.31, Vector3.ZERO, true, false)
+	assert(not p.avatar.equipment_anchor.transform.is_equal_approx(initial))
+	await p.avatar.carry_pose.modification_processed
+	for i in range(2):
+		assert(p.avatar.carry_pose.arm_ik.endpoint_error(i) < 0.001)
+	var peak := p.avatar.equipment_anchor.transform
+	p.avatar.pose(0.25, Vector3.ZERO, true, false)
+	assert(p.avatar.equipment_anchor.transform.is_equal_approx(peak))
+	touch.pressed = false
+	touch.position = Vector2.ZERO
+	p._input(touch)
+	assert(not p.avatar.fire_preview_held)
+	assert(p.avatar.equipment_anchor.transform.is_equal_approx(peak))
+	p.avatar.pose(0.18, Vector3.ZERO, true, false)
+	assert(p.avatar.preview_time >= 0.0)
+	p.avatar.pose(0.30, Vector3.ZERO, true, false)
+	assert(p.avatar.preview_time < 0.0 and p.avatar.equipment_anchor.transform.is_equal_approx(initial))
 	print("PASS: asset, bone attachment, inspection display, touch without camera drag")
 	quit()

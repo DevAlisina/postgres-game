@@ -13,6 +13,11 @@ const RUN_REFERENCE := 2.80
 var quality := 1
 var model: Node3D
 var skeleton: Skeleton3D
+const CARRY_POSITION := Vector3(0.025, 1.31, -0.255)
+const CARRY_ROTATION := Vector3(0, 156, -18)
+const PREVIEW_DURATION := 0.78
+var preview_time := -1.0
+var fire_preview_held := false
 var equipment_anchor := Node3D.new()
 const EquipmentCarry = preload("res://game/character/equipment_carry.gd")
 var carry_pose: EquipmentCarry
@@ -31,8 +36,8 @@ var light_parameters: Dictionary = {}
 func _ready() -> void:
 	equipment_anchor.name = "EquipmentAnchor"
 	add_child(equipment_anchor)
-	equipment_anchor.position = Vector3(0.025, 1.31, -0.315)
-	equipment_anchor.rotation_degrees = Vector3(0, 156, -18)
+	equipment_anchor.position = CARRY_POSITION
+	equipment_anchor.rotation_degrees = CARRY_ROTATION
 	set_quality(quality)
 
 func set_quality(value: int) -> void:
@@ -93,6 +98,28 @@ func set_quality(value: int) -> void:
 	skeleton.add_child(carry_pose)
 	update_carry_pose()
 
+func play_fire_preview() -> void:
+	if carrying_equipment and not reaching and preview_time < 0.0:
+		preview_time = 0.0
+
+func advance_fire_preview(delta: float) -> void:
+	if preview_time < 0.0:
+		return
+	var previous_time := preview_time
+	preview_time += delta
+	# Loop the settled pose and recoil, leaving the raise and lower outside the loop.
+	if fire_preview_held and previous_time < 0.51 and preview_time >= 0.51:
+		preview_time = 0.26 + fposmod(preview_time - 0.51, 0.25)
+	var raised := smoothstep(0.0, 0.22, preview_time) * (1.0 - smoothstep(0.51, PREVIEW_DURATION, preview_time))
+	var kick := smoothstep(0.26, 0.31, preview_time) * (1.0 - smoothstep(0.31, 0.48, preview_time))
+	if preview_time >= PREVIEW_DURATION or not carrying_equipment or reaching:
+		preview_time = -1.0
+		raised = 0.0
+		kick = 0.0
+	equipment_anchor.position = CARRY_POSITION + Vector3(0.035, 0.145, -0.052) * raised + Vector3(0, 0.025, 0.038) * kick
+	equipment_anchor.rotation_degrees = CARRY_ROTATION + Vector3(0, -52, 18) * raised + Vector3(0, 0, 9) * kick
+	carry_pose.sync_wrist_targets()
+
 func update_carry_pose() -> void:
 	if is_instance_valid(carry_pose):
 		carry_pose.set_carry_active(carrying_equipment and not reaching)
@@ -111,6 +138,7 @@ func reach_for(_target: Node3D) -> void:
 func pose(delta: float, local_velocity: Vector3, grounded: bool, sprinting: bool) -> void:
 	if not is_instance_valid(animator):
 		return
+	advance_fire_preview(delta)
 	var speed := Vector2(local_velocity.x, local_velocity.z).length()
 	if reaching:
 		if animator.is_playing():
