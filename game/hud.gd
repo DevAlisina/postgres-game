@@ -7,7 +7,24 @@ func _process(_delta: float) -> void:
 
 func _draw() -> void:
 	var screen := get_viewport_rect().size
+	if not is_instance_valid(player):
+		return
 	var center := screen * 0.5
+	var equipment_center: Vector2 = player.equipment_button_center()
+	var active: bool = player.equipment.inspecting
+	draw_circle(equipment_center, 32.0, Color(0.04, 0.08, 0.1, 0.82), true, -1.0, true)
+	draw_arc(equipment_center, 32.0, 0.0, TAU, 48,
+		Color("#75d6cf") if active else Color("#b4c5ce"), 2.0, true)
+	# Visual inspection icon: a cube outline, not a combat control.
+	var outline := PackedVector2Array([Vector2(0,-13),Vector2(12,-6),Vector2(12,7),
+		Vector2(0,14),Vector2(-12,7),Vector2(-12,-6),Vector2(0,-13)])
+	for i in range(outline.size() - 1):
+		draw_line(equipment_center + outline[i], equipment_center + outline[i+1], Color.WHITE, 1.6, true)
+	draw_line(equipment_center + Vector2(-12,-6), equipment_center + Vector2(0,1), Color.WHITE, 1.6, true)
+	draw_line(equipment_center + Vector2(12,-6), equipment_center + Vector2(0,1), Color.WHITE, 1.6, true)
+	draw_line(equipment_center + Vector2(0,1), equipment_center + Vector2(0,14), Color.WHITE, 1.6, true)
+	draw_string(ThemeDB.fallback_font, equipment_center + Vector2(-45,55),
+		"Close" if active else "Inspect", HORIZONTAL_ALIGNMENT_CENTER, 90, 13, Color.WHITE)
 	draw_circle(center, 2.0, Color(1.0, 1.0, 1.0, 0.8), true, -1.0, true)
 	if is_instance_valid(player.focused_door):
 		var rect: Rect2 = player.interaction_rect()

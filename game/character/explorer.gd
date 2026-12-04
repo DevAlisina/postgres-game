@@ -13,6 +13,8 @@ const RUN_REFERENCE := 2.80
 var quality := 1
 var model: Node3D
 var skeleton: Skeleton3D
+var equipment_anchor := Node3D.new()
+var equipment_bone := -1
 var animator: AnimationPlayer
 var body_mesh: MeshInstance3D
 var head_mesh: MeshInstance3D
@@ -25,6 +27,8 @@ var light_parameters: Dictionary = {}
 
 
 func _ready() -> void:
+	equipment_anchor.name = "EquipmentAnchor"
+	add_child(equipment_anchor)
 	set_quality(quality)
 
 func set_quality(value: int) -> void:
@@ -55,6 +59,8 @@ func set_quality(value: int) -> void:
 	model = new_model
 	animator = new_animator
 	skeleton = new_skeleton
+	equipment_bone = skeleton.find_bone("Hand.R")
+	skeleton.skeleton_updated.connect(update_equipment_anchor)
 	body_mesh = new_body
 	head_mesh = new_head
 	quality = value
@@ -79,6 +85,14 @@ func set_quality(value: int) -> void:
 	animator.speed_scale = playback_rate
 	animator.seek(previous_phase * animator.current_animation_length, true)
 	animator.advance(0.0)
+	update_equipment_anchor()
+
+func update_equipment_anchor() -> void:
+	if equipment_bone < 0 or not is_instance_valid(skeleton):
+		return
+	var pose_in_world := skeleton.global_transform * skeleton.get_bone_global_pose(equipment_bone)
+	# Keep the display at its own scale across all Explorer quality levels.
+	equipment_anchor.global_transform = pose_in_world.orthonormalized()
 
 func reach_for(_target: Node3D) -> void:
 	if not is_instance_valid(animator):
