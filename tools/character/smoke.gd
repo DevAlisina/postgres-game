@@ -71,8 +71,15 @@ func verify() -> void:
 	assert(avatar.skeleton.get_bone_count() == 52)
 	var counts := [17522, 35247, 68434]
 	for tier in range(3):
+		var previous_model: Node3D = avatar.model
+		var previous_quality: int = avatar.quality
 		player.set_character_quality(tier)
-		assert(avatar.quality == tier and avatar.get_child_count() == 1)
+		assert(avatar.quality == tier, "Incorrect character quality tier")
+		# The avatar owns one active model and a persistent auxiliary node.
+		assert(is_instance_valid(avatar.model) and avatar.model.get_parent() == avatar)
+		assert(avatar.get_child_count() == 2, "Unexpected avatar children after changing quality")
+		if previous_quality != tier:
+			assert(not is_instance_valid(previous_model), "Previous character model was not freed")
 		assert(avatar.skeleton.get_bone_count() == 52)
 		var triangles := 0
 		for mesh in [avatar.body_mesh, avatar.head_mesh]:
