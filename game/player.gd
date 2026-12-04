@@ -12,6 +12,8 @@ const STICK_RADIUS := 62.0
 const EYE_HEIGHT := 1.624
 const EYE_FORWARD := 0.145
 const BASE_FOV := 110.0 # horizontal, independent of mobile screen aspect
+const CAMERA_RECOIL_STIFFNESS := 105.0
+const CAMERA_RECOIL_DAMPING := 16.0
 const FOOTSTEPS := {
 	"asphalt": preload("res://game/audio/asphalt.wav"),
 	"concrete": preload("res://game/audio/concrete.wav"),
@@ -35,6 +37,9 @@ var stride_phase := 0.0
 var stride_weight := 0.0
 var view_pitch := 0.0
 var camera_roll := 0.0
+var recoil_angles := Vector3.ZERO
+var recoil_angles_vel := Vector3.ZERO
+var recoil_fov := 0.0
 var avatar := Explorer.new()
 var equipment := EquipmentPreview.new()
 var environment_pulse := EnvironmentPulse.new()
@@ -112,6 +117,12 @@ func _physics_process(delta: float) -> void:
 func _on_preview_pulse() -> void:
 	if not equipment.inspecting and not avatar.reaching:
 		environment_pulse.trigger(equipment.visual_effect_position(), camera, get_rid())
+		recoil_angles_vel += Vector3(
+			randf_range(0.22, 0.34),
+			randf_range(-0.14, 0.14),
+			randf_range(-0.18, 0.18)
+		)
+		recoil_fov = minf(recoil_fov + 0.55, 1.4)
 
 func update_camera(delta: float) -> void:
 	var travel := get_real_velocity()
@@ -123,14 +134,21 @@ func update_camera(delta: float) -> void:
 	var step_length := lerpf(0.61, 0.98, sprint_weight)
 	stride_phase = fmod(stride_phase + speed * delta * PI / step_length, TAU)
 
+	var step := minf(delta, 0.033)
+	var recoil_acc := -CAMERA_RECOIL_STIFFNESS * recoil_angles - CAMERA_RECOIL_DAMPING * recoil_angles_vel
+	recoil_angles_vel += recoil_acc * step
+	recoil_angles += recoil_angles_vel * step
+	recoil_fov = lerpf(recoil_fov, 0.0, 1.0 - exp(-18.0 * delta))
+
 	var local_speed := global_basis.inverse() * travel
 	var side_sway := sin(stride_phase) * lerpf(0.006, 0.012, sprint_weight) * stride_weight
 	var step_bob := (0.5 - 0.5 * cos(stride_phase * 2.0)) * lerpf(0.009, 0.021, sprint_weight) * stride_weight
 	var rise := clampf(travel.y * 0.025, -0.045, 0.055)
 	camera.position = camera.position.lerp(Vector3(side_sway, EYE_HEIGHT + step_bob - rise - 0.035 * sprint_weight, -EYE_FORWARD - 0.020 * sprint_weight), blend)
 	camera_roll = lerpf(camera_roll, -local_speed.x * 0.004 + side_sway * 0.13, blend)
-	camera.rotation = Vector3(view_pitch, 0.0, camera_roll)
-	camera.fov = lerpf(camera.fov, BASE_FOV + 3.0 * sprint_weight, blend)
+	var total_pitch := clampf(view_pitch + recoil_angles.x, -1.5, 1.5)
+	camera.rotation = Vector3(total_pitch, recoil_angles.y, camera_roll + recoil_angles.z)
+	camera.fov = lerpf(camera.fov, BASE_FOV + 3.0 * sprint_weight + recoil_fov, blend)
 	reverb.wet = lerpf(reverb.wet, 0.28 if global_position.y < -1.7 else 0.0, blend)
 
 func update_door_focus() -> void:
@@ -251,8 +269,6 @@ func _input(event: InputEvent) -> void:
 		use_queued = true
 	elif event is InputEventKey and event.physical_keycode == KEY_I and event.pressed and not event.echo:
 		toggle_equipment_preview()
-	elif event is InputEventKey and event.physical_keycode == KEY_E and event.pressed and not event.echo:
-		use_queued = true
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if not event.pressed:
 			fire_mouse_held = false
