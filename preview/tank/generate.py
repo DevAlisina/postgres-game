@@ -11,6 +11,30 @@ OUT=Path(__file__).resolve().parent
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene=bpy.context.scene
 rng=random.Random(70154)
+sys.path.insert(0,str(OUT))
+from animate_glb import add_clips
+wheel_pivots=[]
+plate_records=[]
+def pivot(name,loc,parent=None):
+    obj=bpy.data.objects.new(name,None)
+    scene.collection.objects.link(obj)
+    obj.location=loc
+    obj.empty_display_type='PLAIN_AXES'
+    if parent is not None:obj.parent=parent
+    return obj
+def parent_keep_world(obj,parent):
+    bpy.context.view_layer.update()
+    world=obj.matrix_world.copy()
+    obj.parent=parent
+    obj.matrix_world=world
+def group_since(before,parent):
+    for obj in set(scene.objects)-before:
+        if obj.type=='MESH' and obj.parent is None:
+            parent_keep_world(obj,parent)
+root=pivot('VehicleRoot',(0,0,0))
+chassis=pivot('Chassis',(0,0,0),root)
+turret_pivot=pivot('TurretYaw',(0,.10,2.115),root)
+tube_pivot=pivot('TubeElevation',(0,1.25,.535),turret_pivot)
 
 # Original industrial game palette: subdued olive and aged steel.
 def material(name, rgb, metal, rough, wear=1.0):
@@ -162,13 +186,22 @@ for s in [-1,1]:
     for j in range(15):
         a=pi/2+j*pi/15;loop.append((-2.4+.73*cos(a),.83+.73*sin(a),a+pi/2))
     for i,(y,z,a) in enumerate(loop):
-        linked(pad,'Track plate %d'%i,(x,y,z),(a,0,0))
-        # Small decorative steel lips on alternate plates.
-        if i%3==0:linked(bar,'Raised tread edge',(x,y-.01*sin(a),z-.036*cos(a)),(a,0,0))
+        name=f'Tread_{"L" if s<0 else "R"}_{i:03d}'
+        obj=linked(pad,name,(x,y,z),(a,0,0))
+        parent_keep_world(obj,chassis)
+        plate_records.append((name,x,i,False,loop))
+        if i%3==0:
+            name=f'TreadEdge_{"L" if s<0 else "R"}_{i:03d}'
+            obj=linked(bar,name,(x,y-.01*sin(a),z-.036*cos(a)),(a,0,0))
+            parent_keep_world(obj,chassis)
+            plate_records.append((name,x,i,True,loop))
     bpy.data.objects.remove(pad,do_unlink=True);bpy.data.objects.remove(bar,do_unlink=True)
     # Repeated visible road-wheel faces, rubber outer trim and hubs.
     for j in range(6):
         y=-2.05+j*.82
+        wheel=pivot(f'Wheel_{"L" if s<0 else "R"}_{j+1:02d}',(x,y,.76),chassis)
+        wheel_pivots.append(wheel.name)
+        before=set(scene.objects)
         cylinder('Road wheel rubber', (x,y,.76),.575,.55,rubber,24,(0,pi/2,0),.02)
         cylinder('Cast road wheel', (x+s*.26,y,.76),.474,.11,olive,24,(0,pi/2,0),.012)
         cylinder('Wheel inset', (x+s*.33,y,.76),.345,.045,dark,16,(0,pi/2,0),0)
@@ -176,10 +209,15 @@ for s in [-1,1]:
         for k in range(5):
             a=2*pi*k/5
             cylinder('Decorative hub bolt',(x+s*.412,y+.255*cos(a),.76+.255*sin(a)),.042,.027,steel,6,(0,pi/2,0),0)
-    for y in [-2.47,2.47]:
-        cylinder('End wheel',(x,y,.93),.48,.60,dark,32,(0,pi/2,0),.026)
+        group_since(before,wheel)
+    for j,y in enumerate([-2.47,2.47]):
+        wheel=pivot(f'EndWheel_{"L" if s<0 else "R"}_{j+1:02d}',(x,y,.93),chassis)
+        wheel_pivots.append(wheel.name)
+        before=set(scene.objects)
+        cylinder('End wheel' ,(x,y,.93),.48,.60,dark,32,(0,pi/2,0),.026)
         cylinder('End wheel face',(x+s*.30,y,.93),.37,.09,steel,24,(0,pi/2,0),.016)
         cylinder('End center cap',(x+s*.355,y,.93),.20,.085,olive,20,(0,pi/2,0),.013)
+        group_since(before,wheel)
 # Faceted turret: tapered asymmetric exterior armor.
 def turret():
     rings=[
@@ -193,13 +231,16 @@ def turret():
     o=mesh_shape('Faceted turret exterior',v,f,olive,.055)
     return o
 cylinder('Turret base silhouette',(0,.10,2.115),1.09,.20,dark,48,b=.025)
+before_turret=set(scene.objects)
 turret()
 # Closed silhouette of the iconic projecting turret tube. Entirely cosmetic,
 # not a model of a real weapon or internal assembly.
 box('Turret front face',(0,1.28,2.53),(1.10,.30,.66),dark,.12)
+before_tube=set(scene.objects)
 between('Solid exterior tube',(0,1.35,2.65),(0,4.48,2.65),.18,olive,.12,32)
 between('Exterior end band',(0,4.29,2.65),(0,4.55,2.65),.17,dark,.16,24)
 between('Closed end face',(0,4.54,2.65),(0,4.57,2.65),.14,steel,.14,24)
+group_since(before_tube,tube_pivot)
 # Surface panels, closed hatch silhouettes, viewport lenses.
 cylinder('Commander hatch exterior',(-.47,-.29,3.10),.39,.12,sage,32,b=.035)
 cylinder('Hatch raised center',(-.47,-.29,3.18),.31,.08,olive,32,b=.025)
@@ -215,6 +256,7 @@ for x in [-.62,.45]:
         between('Hatch grab outline',(x-.16,y,3.19),(x-.16,y,3.27),.029,steel,verts=12)
         between('Hatch grab outline',(x+.16,y,3.19),(x+.16,y,3.27),.029,steel,verts=12)
         between('Hatch grab outline',(x-.16,y,3.27),(x+.16,y,3.27),.029,steel,verts=12)
+group_since(before_turret,turret_pivot)
 for s in [-1,1]:
     box('Engine deck panel',(s*.65,-1.90,2.11),(1.05,1.15,.09),dark,.035)
     for k in range(10):box('Decorative grille slat',(s*.65,-2.39+k*.105,2.175),(.98,.047,.045),steel,.010)
@@ -223,13 +265,15 @@ for s in [-1,1]:
     box('Front light casing',(s*1.26,2.72,1.98),(.32,.37,.27),dark,.045)
     box('Front lens',(s*1.26,2.93,1.99),(.23,.06,.18),ivory,.025)
 # Antenna silhouette and bundled canvas stowage.
+before_stow=set(scene.objects)
 between('Flexible antenna visual',(-1.0,-.62,2.84),(-1.12,-.71,3.76),.019,dark,verts=10)
 box('Stowed canvas pack',(0,-1.22,2.78),(1.30,.38,.37),canvas,.13)
 for x in [-.42,.42]:box('Canvas strap',(x,-1.22,2.80),(.075,.40,.40),dark,.035)
+group_since(before_stow,turret_pivot)
 # Chunky painted identification bands and stencil glyphs as mesh artwork.
 for s in [-1,1]:
     box('Identification stripe',(s*2.012,-.48,1.50),(.012,.63,.075),ochre,.006)
-    box('Identification flank',(s*1.38,-.16,2.68),(.02,.56,.12),ochre,.006,(0,s*.35,0))
+    parent_keep_world(box('Identification flank',(s*1.38,-.16,2.68),(.02,.56,.12),ochre,.006,(0,s*.35,0)),turret_pivot)
 # Physical mesh text, kept minimal and fictional.
 def text_mesh(label,loc,rotation,size):
     cu=bpy.data.curves.new(label,'FONT');cu.body=label;cu.align_x='CENTER';cu.align_y='CENTER';cu.size=size;cu.resolution_u=2
@@ -239,7 +283,9 @@ def text_mesh(label,loc,rotation,size):
 text_mesh('S-07',(2.020,.55,1.49),(pi/2,0,pi/2),.20)
 text_mesh('S-07',(-2.020,.55,1.49),(pi/2,0,-pi/2),.20)
 text_mesh('154',(0,-3.15,1.65),(pi/2,0,0),.22)
-# Merge one-off objects by material, preserving linked track instances.
+for obj in list(scene.objects):
+    if obj.type=='MESH' and obj.parent is None:parent_keep_world(obj,chassis)
+# Merge parts only within the same rigid pivot and material.
 # This keeps the GLB compact while retaining distinct material surfaces.
 bpy.ops.object.select_all(action='DESELECT')
 for o in list(scene.objects):
@@ -248,25 +294,26 @@ for o in list(scene.objects):
 groups={}
 for o in list(scene.objects):
     if o.type=='MESH' and o.data.users==1 and len(o.data.materials)==1:
-        groups.setdefault(o.data.materials[0].name,[]).append(o)
-for label,objs in groups.items():
+        groups.setdefault((o.parent.name,o.data.materials[0].name),[]).append(o)
+for (parent_name,label),objs in groups.items():
     bpy.ops.object.select_all(action='DESELECT')
     for o in objs:o.select_set(True)
     bpy.context.view_layer.objects.active=objs[0]
     if len(objs)>1:bpy.ops.object.join()
-    bpy.context.object.name='Exterior / '+label
+    bpy.context.object.name=parent_name+' / '+label
 # Report extent and triangles and export. Blender->glTF conversion uses Y up.
 objects=[o for o in scene.objects if o.type=='MESH']
 pts=[o.matrix_world @ Vector(v) for o in objects for v in o.bound_box]
 mins=[min(v[i] for v in pts) for i in range(3)];maxs=[max(v[i] for v in pts) for i in range(3)]
 ext=[round(maxs[i]-mins[i],3) for i in [0,2,1]]
-for o in objects:o.location.z-=mins[2]
+root.location.z-=mins[2]
 bpy.context.view_layer.update()
 triangles=sum(len(o.data.loop_triangles) for o in objects)
 target=OUT/'models'/'154_sector07_tank.glb'
 bpy.ops.export_scene.gltf(filepath=str(target),export_format='GLB',export_image_format='AUTO',export_materials='EXPORT',export_animations=False,export_yup=True,export_apply=False)
-print('EXPORTED',target,ext,triangles,target.stat().st_size)
-(OUT/'catalog.json').write_text(json.dumps([{"name":"154 · Sector 07 armored tank","category":"Vehicles","dimensions":ext,"path":"res://preview/tank/models/154_sector07_tank.glb"}],indent=2)+'\n')
+clips=add_clips(target,wheel_pivots,plate_records)
+print('EXPORTED',target,ext,triangles,target.stat().st_size,clips)
+(OUT/'catalog.json').write_text(json.dumps([{"name":"154 · Sector 07 armored tank","category":"Vehicles","dimensions":ext,"animations":clips,"path":"res://preview/tank/models/154_sector07_tank.glb"}],indent=2)+'\n')
 
 # Optional render from the exact exported mesh. Not included in the viewer.
 if '--render-preview' in sys.argv:

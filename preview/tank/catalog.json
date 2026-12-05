@@ -7,6 +7,12 @@
       3.715,
       7.756
     ],
+    "animations": [
+      "Drive preview",
+      "Turret sweep",
+      "Tube tilt",
+      "Drive + turret"
+    ],
     "path": "res://preview/tank/models/154_sector07_tank.glb"
   }
 ]
