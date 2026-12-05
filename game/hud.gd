@@ -19,6 +19,9 @@ func _draw() -> void:
 		var rect: Rect2 = player.gear_button(i)
 		draw_rect(rect,Color("#152631dd"))
 		draw_string(ThemeDB.fallback_font,rect.position+Vector2(0,24),["Loadout",["Frag","Smoke","Flash"][player.throwable],"Throw"][i],HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,14)
+	if player.catalog_open and not player.menu_open:
+		draw_catalog(screen)
+		return
 	var center := screen * 0.5
 	var equipment_center: Vector2 = player.equipment_button_center()
 	var active: bool = player.equipment.inspecting
@@ -153,3 +156,25 @@ func draw_health_row(origin: Vector2, current: int, maximum: int) -> void:
 	draw_rect(Rect2(origin+Vector2(6,15),Vector2(136,4)),Color("#3b454b"))
 	draw_rect(Rect2(origin+Vector2(6,15),Vector2(136*clampf(float(current)/maximum,0,1),4)),Color("#75d6cf"))
 	draw_string(ThemeDB.fallback_font,origin+Vector2(6,12),"HP  %d" % current,HORIZONTAL_ALIGNMENT_LEFT,-1,12)
+
+func draw_catalog(screen: Vector2) -> void:
+	draw_rect(Rect2(Vector2.ZERO, screen), Color("#050a12b8"))
+	var panel: Rect2 = player.catalog_box(-1, 0)
+	draw_rect(panel, Color("#13202b"))
+	var font := ThemeDB.fallback_font
+	draw_string(font, panel.position + Vector2(14, 29), "Loadout", HORIZONTAL_ALIGNMENT_LEFT, -1, 21)
+	var close: Rect2 = player.catalog_box(0, 0)
+	draw_rect(close, Color("#263747"))
+	draw_string(font, close.position + Vector2(0, 21), "Close", HORIZONTAL_ALIGNMENT_CENTER, close.size.x, 14)
+	for i in range(3):
+		var tab: Rect2 = player.catalog_box(1, i)
+		draw_rect(tab, Color("#315955") if i == player.catalog_group else Color("#223444"))
+		draw_string(font, tab.position + Vector2(0, 22), ["Rifles", "Shotguns", "Pistols"][i], HORIZONTAL_ALIGNMENT_CENTER, tab.size.x, 14)
+	for i in range(5):
+		var id: int = player.catalog_group * 5 + i
+		var item: Array = player.avatar.Gear.ITEMS[id]
+		var row: Rect2 = player.catalog_box(2, i)
+		draw_rect(row, Color("#315955") if player.avatar.weapon == id else Color("#1d2d3b"))
+		draw_string(font, row.position + Vector2(12, row.size.y * 0.5 + 5), item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
+		var stats := "%d rounds  ·  %.1f/s  ·  %.1fs reload" % [item[1], 1.0 / item[2], item[4]]
+		draw_string(font, row.position + Vector2(105, row.size.y * 0.5 + 5), stats, HORIZONTAL_ALIGNMENT_RIGHT, row.size.x - 116, 13, Color("#c1d5de"))

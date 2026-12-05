@@ -41,6 +41,9 @@ var arena: Node
 var shot_glow := 0.0
 var damage_flash := 0.0
 var menu_open := false
+var catalog_open := false
+var catalog_group := 0
+var catalog_mouse := false
 var jump_requested := false
 var fire_finger := -1
 var fire_mouse_held := false
@@ -125,7 +128,7 @@ func _physics_process(delta: float) -> void:
 	var touch_move := stick_offset.normalized() * smoothstep(0.09, RUN_ENTER, touch_strength)
 	var movement := (keyboard + touch_move).limit_length()
 	sprinting = wants_sprint(stick_offset, keyboard, Input.is_physical_key_pressed(KEY_SHIFT))
-	if menu_open or health <= 0:
+	if menu_open or catalog_open or health <= 0:
 		movement = Vector2.ZERO
 		sprinting = false
 		jump_requested = false
@@ -170,7 +173,7 @@ func _physics_process(delta: float) -> void:
 		camera.rotation.z = fall*0.98
 
 func _on_preview_pulse() -> void:
-	if health > 0 and not menu_open and not equipment.inspecting and not avatar.reaching:
+	if health > 0 and not catalog_open and not menu_open and not equipment.inspecting and not avatar.reaching:
 		shot_glow = 1.0
 		environment_pulse.trigger(equipment.visual_effect_position(), camera, get_rid(), avatar.spread_pixels(),avatar.weapon)
 		if is_instance_valid(arena): arena.local_pulse(environment_pulse.last_contact)
@@ -298,8 +301,20 @@ func _input(event: InputEvent) -> void:
 		if event is InputEventScreenTouch and event.pressed: point = event.position
 		if event is InputEventMouseButton and event.pressed and not mouse_captured: point = event.position
 		var key: int = event.physical_keycode if event is InputEventKey and event.pressed and not event.echo else 0
+		if catalog_open:
+			if key == KEY_Q or catalog_box(0, 0).has_point(point):
+				toggle_catalog()
+			for i in range(3):
+				if catalog_box(1, i).has_point(point): catalog_group = i
+			for i in range(5):
+				if catalog_box(2, i).has_point(point):
+					arena.choose_weapon(catalog_group * 5 + i)
+					toggle_catalog()
+					break
+			get_viewport().set_input_as_handled()
+			return
 		if key == KEY_Q or gear_button(0).has_point(point):
-			arena.choose_weapon((avatar.weapon+1)%15)
+			toggle_catalog()
 			get_viewport().set_input_as_handled()
 			return
 		if key == KEY_T or gear_button(1).has_point(point):
@@ -405,6 +420,7 @@ func take_damage(amount: int) -> void:
 	health = maxi(0, health - amount)
 	damage_flash = 1.0
 	if health == 0:
+		if catalog_open: toggle_catalog()
 		collision_layer = 0
 		reset_controls()
 
@@ -429,3 +445,26 @@ func flash_strength() -> float:
 
 func _exit_tree() -> void:
 	Audio.impairment(0)
+
+func toggle_catalog() -> void:
+	catalog_open = not catalog_open
+	if catalog_open:
+		catalog_group = avatar.weapon / 5
+		catalog_mouse = mouse_captured
+		reset_controls()
+		mouse_captured = false
+	else:
+		mouse_captured = catalog_mouse
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if mouse_captured else Input.MOUSE_MODE_VISIBLE
+
+func catalog_box(kind: int, index: int) -> Rect2:
+	var screen := get_viewport().get_visible_rect().size
+	var width := minf(screen.x - 32.0, 540.0)
+	var height := minf(screen.y - 24.0, 376.0)
+	var origin := (screen - Vector2(width, height)) * 0.5
+	var row_height := (height - 89.0) / 5.0
+	match kind:
+		0: return Rect2(origin + Vector2(width - 76, 8), Vector2(64, 30))
+		1: return Rect2(origin + Vector2(12 + index * (width - 24) / 3, 45), Vector2((width - 24) / 3 - 4, 33))
+		2: return Rect2(origin + Vector2(12, 84 + index * row_height), Vector2(width - 24, row_height - 4))
+	return Rect2(origin, Vector2(width, height))
