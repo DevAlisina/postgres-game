@@ -34,6 +34,8 @@ var camera := Camera3D.new()
 var hud: Control
 var nav := AStarGrid2D.new()
 var obstacles: Array[Rect2] = []
+var obstacle_cells := {}
+const OBSTACLE_CELL := 12.0
 var shells: Array = []
 var input_move := Vector2.ZERO
 var input_fire := false
@@ -78,6 +80,7 @@ func _ready() -> void:
 		var box: BoxShape3D = shape.shape
 		if box.size.x > 70 and box.size.z > 5: continue # bridge deck
 		obstacles.append(Rect2(Vector2(shape.position.x,shape.position.z)-Vector2(box.size.x,box.size.z)*.5,Vector2(box.size.x,box.size.z)))
+	index_obstacles()
 	build_navigation()
 	atmosphere = preload("res://game/tank/dust_atmosphere.gd").new()
 	atmosphere.landscape = landscape
@@ -170,6 +173,7 @@ func _process(delta: float) -> void:
 	if light_tick >= .35:
 		light_tick = 0.0
 		atmosphere.update_lights(local.position)
+		for unit in actors.values(): unit.apply_visual_quality(landscape.lod_factor,unit.position.distance_to(local.position))
 	death_mix = move_toward(death_mix,1.0 if local.hp<=0 else 0.0,delta*2.5)
 	death_tint.visible = death_mix>0.001
 	death_tint.material.set_shader_parameter("strength",death_mix)
@@ -183,6 +187,20 @@ func standable(p: Vector2, margin := 2.0) -> bool:
 		if box.grow(margin).has_point(p): return false
 	return true
 
+func index_obstacles() -> void:
+	obstacle_cells.clear()
+	for box in obstacles:
+		# The maximum projected half extent of the hull is below 4m;
+		# expand the broadphase only, then run the unchanged exact SAT check.
+		var broad := box.grow(4.0)
+		var first := Vector2i((broad.position/OBSTACLE_CELL).floor())
+		var last := Vector2i((broad.end/OBSTACLE_CELL).floor())
+		for x in range(first.x,last.x+1):
+			for z in range(first.y,last.y+1):
+				var cell := Vector2i(x,z)
+				if not obstacle_cells.has(cell): obstacle_cells[cell]=[]
+				obstacle_cells[cell].append(box)
+
 func can_occupy(p: Vector2,yaw: float) -> bool:
 	var c := cos(yaw)
 	var s := sin(yaw)
@@ -191,7 +209,9 @@ func can_occupy(p: Vector2,yaw: float) -> bool:
 		if absf(at.x)>119 or absf(at.y)>119 or Terrain.wet(at.x,at.y): return false
 	var ac := absf(c)
 	var ast := absf(s)
-	for box in obstacles:
+	var cell := Vector2i((p/OBSTACLE_CELL).floor())
+	for candidate in obstacle_cells.get(cell,[]):
+		var box: Rect2 = candidate
 		var d := box.get_center()-p
 		var bw := box.size.x*.5+.12
 		var bd := box.size.y*.5+.12
@@ -382,10 +402,11 @@ func drive(unit: Node,delta: float) -> void:
 	unit.speed=move_toward(unit.speed,desired,(4.5 if absf(desired)<absf(unit.speed) else 2.3)*delta)
 	unit.turn=lerpf(unit.turn,-drive_input.x*.75,1-exp(-5*delta))
 	var new_yaw: float = old_yaw+unit.turn*delta
-	if can_occupy(Vector2(unit.position.x,unit.position.z),new_yaw): unit.rotation.y=new_yaw
+	if is_equal_approx(new_yaw,old_yaw) or can_occupy(Vector2(unit.position.x,unit.position.z),new_yaw): unit.rotation.y=new_yaw
 	else: unit.turn=0
 	var next: Vector3 = unit.position-unit.global_basis.z*unit.speed*delta
-	if can_occupy(Vector2(next.x,next.z),unit.rotation.y):
+	if absf(unit.speed)<.0001: pass
+	elif can_occupy(Vector2(next.x,next.z),unit.rotation.y):
 		var blocked := false
 		for other in actors.values():
 			if other!=unit and other.hp>0 and other.position.distance_squared_to(next)<34: blocked=true; break

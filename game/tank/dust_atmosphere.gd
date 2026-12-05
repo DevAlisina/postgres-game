@@ -65,12 +65,10 @@ func apply(values: Dictionary) -> void:
 	light_budget = values.dynamic_lights
 	water.set_shader_parameter("detail",1.0 if values.normal_detail else 0.0)
 	water.set_shader_parameter("reflect_strength",float(values.reflection_quality)/3.0)
-	for n in landscape.get_children():
-		if n is GeometryInstance3D:
-			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if values.shadows>0 and n.name not in [&"land_00", &"land_21"] and (n is MeshInstance3D or values.shadows==2) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			n.lod_bias = 1.0/maxf(.5,values.lod_threshold)
+	landscape.apply_quality(values)
 	update_lights(Vector3.ZERO)
 func update_lights(center: Vector3) -> void:
+	landscape.update_detail(center)
 	local_lights.sort_custom(func(a,b): return a.global_position.distance_squared_to(center)<b.global_position.distance_squared_to(center))
 	for i in range(local_lights.size()):
 		local_lights[i].visible = i<light_budget

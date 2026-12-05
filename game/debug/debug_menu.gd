@@ -157,7 +157,7 @@ func build_menu() -> void:
 	if not tank_mode: build_match_controls()
 	else:
 		# These controls are infantry-only; release unused nodes rather than orphaning them.
-		for unused in [network_status,blue_count,red_count,address,port,host_button,join_button,leave_button,benchmark_result]:
+		for unused in [network_status,blue_count,red_count,address,port,host_button,join_button,leave_button]:
 			unused.free()
 	section("USER INTERFACE")
 	if not tank_mode: toggle("auto_open_doors","Auto-open nearby doors")
@@ -186,6 +186,13 @@ func build_menu() -> void:
 		column.add_child(description)
 		benchmark_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		column.add_child(benchmark_result)
+	else:
+		var start := Button.new()
+		start.text = "Dust Basin performance comparison"
+		start.pressed.connect(run_tank_benchmark)
+		column.add_child(start)
+		benchmark_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(benchmark_result)
 	section("GRAPHICS PROFILE")
 	for name in PROFILE_NAMES:
 		profile_control.add_item(name.capitalize())
@@ -209,9 +216,9 @@ func build_menu() -> void:
 	section("GEOMETRY")
 	if not tank_mode: choice("character_quality","Character detail",["Low","Medium","High"],[0,1,2])
 	if not tank_mode: toggle("character_fast_lighting","Fast character lighting (A/B)")
-	if not tank_mode: toggle("occlusion","Occlusion culling")
+	toggle("occlusion","Occlusion culling")
 	choice("lod_threshold","Mesh LOD (pixel error)",["Off","0.5 px","1 px","1.5 px","2.5 px","4 px"],[0.0,0.5,1.0,1.5,2.5,4.0])
-	if not tank_mode: toggle("backface","Safe backface culling")
+	toggle("backface","Safe backface culling")
 	section("LIGHTING & SHADOWS")
 	choice("dynamic_lights","Dynamic object lights",["Off","2","4","8","16"],[0,2,4,8,16])
 	choice("reflection_quality","Surface reflections",["Off","Highlights only","Baked map","Blended maps"],[0,1,2,3])
@@ -324,6 +331,67 @@ func build_benchmark_panel() -> void:
 	)
 	items.add_child(benchmark_cancel)
 	benchmark_panel.hide()
+
+func run_tank_benchmark() -> void:
+	if benchmark.active or not opened or district.mode!="offline" or DisplayServer.get_name()=="headless": return
+	benchmark.active=true
+	benchmark.cancel_requested=false
+	benchmark_cancel.disabled=false
+	panel.hide()
+	benchmark_panel.show()
+	var vp := get_viewport()
+	var rid := vp.get_viewport_rid()
+	var original_scale := vp.scaling_3d_scale
+	var original_glow: bool = district.atmosphere.env.glow_enabled
+	var hidden: Array[Node3D] = []
+	var results := []
+	RenderingServer.viewport_set_measure_render_time(rid,true)
+	for stage in ["baseline","without foliage","without vehicle models","standard environment lighting","without glow","75% resolution"]:
+		if benchmark.cancel_requested: break
+		benchmark_status.text = "Dust Basin: "+stage
+		if stage=="without foliage":
+			for n in district.landscape.foliage:
+				if n.visible: n.hide(); hidden.append(n)
+		elif stage=="without vehicle models":
+			for unit in district.actors.values():
+				if unit.model.visible: unit.model.hide(); hidden.append(unit.model)
+		elif stage=="standard environment lighting": district.landscape.apply_quality(settings.values,true)
+		elif stage=="without glow": district.atmosphere.env.glow_enabled=false
+		elif stage=="75% resolution": vp.scaling_3d_scale=minf(original_scale,.75)
+		# Warm up and collect a fixed duration to avoid endless slow-device tests.
+		var begin := Time.get_ticks_msec()
+		while Time.get_ticks_msec()-begin<600 and not benchmark.cancel_requested:
+			await get_tree().process_frame
+		begin=Time.get_ticks_msec()
+		var frames := 0
+		var gpu := 0.0
+		var cpu := 0.0
+		var draws := 0.0
+		var primitives := 0.0
+		while Time.get_ticks_msec()-begin<2000 and not benchmark.cancel_requested:
+			await get_tree().process_frame
+			frames+=1
+			gpu+=RenderingServer.viewport_get_measured_render_time_gpu(rid)
+			cpu+=RenderingServer.viewport_get_measured_render_time_cpu(rid)
+			draws+=Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+			primitives+=Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+		if frames>0:
+			results.append({"stage":stage,"fps":frames*1000.0/maxf(1,Time.get_ticks_msec()-begin),"gpu_ms":gpu/frames,"cpu_render_ms":cpu/frames,"draw_calls":draws/frames,"primitives":primitives/frames})
+		for n in hidden: n.show()
+		hidden.clear()
+		if stage=="standard environment lighting": district.landscape.apply_quality(settings.values)
+		vp.scaling_3d_scale=original_scale
+		district.atmosphere.env.glow_enabled=original_glow
+	RenderingServer.viewport_set_measure_render_time(rid,false)
+	benchmark.active=false
+	benchmark_panel.hide()
+	panel.show()
+	var report := FileAccess.open("user://dust-basin-benchmark.json",FileAccess.WRITE)
+	if report: report.store_string(JSON.stringify({"settings":settings.values,"results":results},"  "))
+	var lines := PackedStringArray()
+	for result in results: lines.append("%s: %.1f FPS / %.1f GPU ms / %.0f draws" % [result.stage,result.fps,result.gpu_ms,result.draw_calls])
+	benchmark_result.text = "\n".join(lines)
+	if report: benchmark_result.text += "\nSaved: user://dust-basin-benchmark.json"
 
 func start_benchmark(legacy_suite: bool = false, geometry_suite: bool = true) -> void:
 	if benchmark.active or not opened or district.arena.mode != "offline": return

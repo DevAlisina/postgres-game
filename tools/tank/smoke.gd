@@ -54,7 +54,7 @@ func verify() -> void:
 			geometry=node.multimesh.mesh
 			var data: PackedFloat32Array=node.get_meta("pages_placements")
 			assert(data.size()==node.multimesh.instance_count*13)
-			assert(node.multimesh.custom_aabb.size.length()>1)
+			assert(node.multimesh.custom_aabb.size.length()>0)
 			assert(geometry.surface_get_material(0).vertex_color_use_as_albedo)
 			placements+=data.size()/13
 			batches+=1
@@ -75,11 +75,35 @@ func verify() -> void:
 						if c.a>.1 and c.r+c.g+c.b>.15: nonblack=true
 				assert(nonblack, "Original texture contains no usable colors")
 				textures[tex.resource_path]=true
-	assert(textures.size()==8 and batches==52 and placements==5735)
-	print("PASS: eight nonempty original Pages textures, vertex colors, all 5735 placements and 52 world bounds")
+	assert(textures.size()==8 and batches>52 and placements==5735)
+	print("PASS: eight nonempty original Pages textures, vertex colors, all 5735 placements and spatial foliage bounds")
+	var triangle_count := 0
+	for node in w.landscape.render_nodes:
+		var geometry: Mesh = node.multimesh.mesh if node is MultiMeshInstance3D else node.mesh
+		var instances: int = node.multimesh.instance_count if node is MultiMeshInstance3D else 1
+		for surface in range(geometry.get_surface_count()):
+			var arrays := geometry.surface_get_arrays(surface)
+			var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+			triangle_count += (indices.size() if not indices.is_empty() else arrays[Mesh.ARRAY_VERTEX].size())/3*instances
+	assert(triangle_count==409386)
+	var tank_surfaces := 0
+	for node in w.local.model.find_children("*","GeometryInstance3D",true,false):
+		var geometry: Mesh = node.multimesh.mesh if node is MultiMeshInstance3D else node.mesh
+		tank_surfaces += geometry.get_surface_count()
+	assert(tank_surfaces<50)
+	print("PASS: all 409386 source triangles preserved, tank rendering surfaces ",tank_surfaces)
 	assert(w.local.turret.get_parent()==w.local.chassis.get_parent())
 	assert(w.local.tube.get_parent()==w.local.turret and w.local.tracks.size()>0)
-	assert(w.local.wheels.size()>0)
+	assert(w.local.wheels.size()==72)
+	var before_updates: int = w.local.track_updates
+	w.local.animate_tracks(0,0)
+	assert(w.local.track_updates==before_updates)
+	w.local.animate_tracks(.5,0)
+	assert(w.local.track_updates==before_updates+1)
+	print("PASS: stationary animation skips, moving animation updates, all 72 wheel surfaces batched")
+	assert(w.landscape.lod_meshes.size()>10 and w.landscape.generated_lod_surfaces>0)
+	assert(w.obstacle_cells.size()>0)
+	print("PASS: generated mesh LODs and spatial obstacle broadphase")
 	assert(Terrain.wet(50,0) and not Terrain.wet(50,12))
 	assert(w.standable(Vector2(50,12)) and not w.standable(Vector2(50,0)))
 	assert(w.can_occupy(Vector2(50,12),PI/2) and not w.can_occupy(Vector2(50,0),PI/2))
