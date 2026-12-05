@@ -36,6 +36,11 @@ func _draw() -> void:
 	draw_line(equipment_center + Vector2(0,1), equipment_center + Vector2(0,14), Color.WHITE, 1.6, true)
 	draw_string(ThemeDB.fallback_font, equipment_center + Vector2(-45,55),
 		"Close" if active else "Inspect", HORIZONTAL_ALIGNMENT_CENTER, 90, 13, Color.WHITE)
+	var kick: float = clampf(player.avatar.recoil_pos.length() * 150.0, 0.0, 10.0)
+	if player.avatar.ready_weight > 0.01:
+		var ink := Color(1, 1, 1, player.avatar.ready_weight * 0.72)
+		for axis in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+			draw_line(center + axis * (5 + kick), center + axis * (9 + kick), ink, 1.5, true)
 	draw_circle(center, 2.0, Color(1.0, 1.0, 1.0, 0.8), true, -1.0, true)
 	if is_instance_valid(player.focused_door):
 		var rect: Rect2 = player.interaction_rect()
