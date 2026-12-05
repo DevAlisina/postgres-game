@@ -10,15 +10,3 @@ const ITEMS := [
 const COLORS := ["#384858","#78523d","#4c6867","#625679","#506044"]
 static func pellets(id: int) -> int:
 	return 5 if id >= 5 and id < 10 else 1
-static func part(root: Node3D, size: Vector3, at: Vector3, color: Color) -> MeshInstance3D:
-	var node := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = size
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.73
-	box.material = material
-	node.mesh = box
-	node.position = at
-	root.add_child(node)
-	return node

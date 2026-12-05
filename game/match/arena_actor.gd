@@ -17,6 +17,9 @@ var pulse_event := 0
 var seen_pulse_event := -1
 var visual_hold := 0.0
 var reload_duration := 0.0
+# Local-space key poses on the V08 armature, captured relative to its final live pose.
+const FALL := {"Hips":Vector3(9,4,11),"Spine":Vector3(18,-8,9),"Chest":Vector3(-10,12,7),"Neck":Vector3(13,3,-12),"UpperArm.L":Vector3(-22,8,32),"UpperArm.R":Vector3(17,-12,-27),"Forearm.L":Vector3(26,0,0),"Forearm.R":Vector3(39,0,0),"Thigh.L":Vector3(-35,0,9),"Thigh.R":Vector3(-16,0,-5),"Shin.L":Vector3(48,0,0),"Shin.R":Vector3(25,0,0)}
+var fall_start := {}
 var fall_time := 0.0
 var was_alive := true
 var team := 0
@@ -124,6 +127,18 @@ func animate(delta: float) -> void:
 	animator.active = alive
 	if not alive:
 		fall_time += delta
+		var rig := avatar.skeleton
+		if was_alive:
+			fall_start.clear()
+			for joint in FALL:
+				var idx := rig.find_bone(joint)
+				if idx >= 0: fall_start[idx] = rig.get_bone_pose_rotation(idx)
+		for idx in fall_start:
+			var joint := rig.get_bone_name(idx)
+			var delay := 0.10 if str(joint).begins_with("Shin") else 0.0
+			var angles: Vector3 = FALL[joint]
+			var q := Quaternion.from_euler(angles*(PI/180.0))
+			rig.set_bone_pose_rotation(idx,fall_start[idx]*Quaternion.IDENTITY.slerp(q,smoothstep(delay,0.53+delay,fall_time)))
 		var f := smoothstep(0,0.62,fall_time)
 		avatar.rotation.z = 1.48*f
 		avatar.position.y = 0.16*f

@@ -660,12 +660,16 @@ func sphere(color: Color,radius: float,pos: Vector3) -> MeshInstance3D:
 
 @rpc("authority","reliable")
 func show_throw(kind: int,pos: Vector3,v: Vector3,team_id: int) -> void:
-	var color: Color = [Color.CORAL,Color.SLATE_GRAY,Color.WHEAT][kind]
-	projectiles.append({"node":sphere(color,0.11,pos),"v":v,"time":1.3,"kind":kind,"team":team_id})
+	var scene := load("res://game/equipment/studio/%s.glb" % ["Frag","Smoke","Flash"][kind]) as PackedScene
+	var prop := scene.instantiate() as Node3D
+	add_child(prop)
+	prop.position = pos
+	projectiles.append({"node":prop,"v":v,"time":1.3,"kind":kind,"team":team_id})
 
 func step_effects(delta: float) -> void:
 	for p in projectiles.duplicate():
 		var n: Node3D = p.node
+		n.rotate_x(delta*5.0)
 		p.v += Vector3.DOWN*14*delta
 		var next: Vector3 = n.position+p.v*delta
 		var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(n.position,next,1))
@@ -682,6 +686,7 @@ func step_effects(delta: float) -> void:
 			projectiles.erase(p)
 	for cloud in clouds.duplicate():
 		cloud.time -= delta
+		if cloud.kind == 1: cloud.node.rotate_y(delta*0.14)
 		cloud.node.scale = Vector3.ONE * clampf((cloud.life-cloud.time)*6,0.1,1.0)
 		if cloud.time <= 0:
 			cloud.node.queue_free()
@@ -691,7 +696,22 @@ func step_effects(delta: float) -> void:
 func burst(kind: int,pos: Vector3,team_id: int) -> void:
 	var life := 5.0 if kind == 1 else 0.22
 	var tint: Color = [Color(1,0.44,0.12,0.48),Color(0.42,0.48,0.52,0.9),Color(1,0.97,0.8,0.65)][kind]
-	clouds.append({"node":sphere(tint,2.3,pos),"time":life,"life":life,"kind":kind})
+	var effect := Node3D.new()
+	add_child(effect)
+	effect.position = pos
+	var count := [9,7,1][kind] as int
+	for i in range(count):
+		var angle := TAU*float(i)/count
+		var puff := sphere(tint,[0.42,1.45,1.1][kind],pos)
+		puff.reparent(effect,false)
+		puff.position = Vector3(cos(angle),0.22+(i%3)*0.35,sin(angle)) * (0.0 if kind==2 else 1.0)
+	if kind != 1:
+		var light := OmniLight3D.new()
+		light.light_color = tint
+		light.omni_range = 6
+		light.light_energy = 2.3 if kind==2 else 1.4
+		effect.add_child(light)
+	clouds.append({"node":effect,"time":life,"life":life,"kind":kind})
 	if kind == 1: return
 	var units := actors.values()
 	units.append(player)
