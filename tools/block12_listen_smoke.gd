@@ -9,7 +9,7 @@ func _initialize() -> void:
 func verify() -> void:
 	if "--host" in OS.get_cmdline_user_args():
 		assert(Flow.save_player_name("Block Host") == OK)
-		assert(Flow.launch(self,"host","block12","",PORT)==OK)
+		assert(Flow.launch(self,"host","block12","",PORT,300,1)==OK)
 		await scene_changed
 		var scene: Node = current_scene
 		var arena: Node = scene.arena
@@ -25,7 +25,7 @@ func verify() -> void:
 				remote = arena.actors.values()[0]
 				break
 		assert(is_instance_valid(remote))
-		assert(arena.participant_name(remote.participant_id) == "Block Guest")
+		assert(arena.participant_name(remote.participant_id) == "Block Guest" and remote.team == 1 and arena.local_team == 1)
 		# The new round warmup confines participants to their spawn area.
 		# Wait for the actual authoritative phase before relocating the test actor.
 		for i in range(900):
@@ -62,7 +62,7 @@ func verify() -> void:
 		assert(server.map=="block12" and server.port==PORT)
 		# Manual IP begins with default Sector 07 and must negotiate Block 12.
 		menu.manual.text = "127.0.0.1:%s"%PORT
-		menu.join_manual()
+		menu.start("join","sector07","127.0.0.1",PORT,1)
 		await scene_changed
 		assert(current_scene.map_id=="sector07")
 		await scene_changed
@@ -96,7 +96,7 @@ func verify() -> void:
 		assert(arena.round_phase == "results")
 		var host_rows: Array = arena.standings.filter(func(row): return row[0] == 1)
 		var guest_rows: Array = arena.standings.filter(func(row): return row[0] == arena.multiplayer.get_unique_id())
-		assert(host_rows.size() == 1 and host_rows[0][4] == "Block Host" and host_rows[0][5] == 0)
+		assert(host_rows.size() == 1 and host_rows[0][4] == "Block Host" and host_rows[0][5] == 1)
 		assert(guest_rows.size() == 1 and guest_rows[0][4] == "Block Guest" and guest_rows[0][5] == 1)
-		print("PASS: discovery, manual map redirect, door pose and NPC snapshots; named team results")
+		print("PASS: discovery, manual map redirect, door pose and NPC snapshots; named team results with explicit same-team choice")
 	quit()

@@ -26,6 +26,7 @@ var input_frame := 0
 var jump_serial := 0
 var reload_serial := 0
 var local_team := 0
+var requested_team := -1
 var client_ready := false
 var last_snapshot := -1
 var snapshot_serial := 0
@@ -60,6 +61,14 @@ func set_participant_profile(id: int, team: int, nickname: String) -> void:
 	var cleaned := Flow.clean_name(nickname)
 	participant_profiles[id] = {"team": team, "name": cleaned if not cleaned.is_empty() else ("NPC %d" % -id if id < 0 else "Player %d" % id)}
 
+
+func select_local_team(team: int) -> void:
+	if team not in [0, 1] or mode == "client": return
+	local_team = team
+	local_spawn = spawn_position(team, 5)
+	player.position = local_spawn
+	player.velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
 
 func start_round(duration: int) -> void:
 	round_duration = clampi(duration, 120, 600)
@@ -227,6 +236,8 @@ func disconnect_session() -> void:
 	participant_profiles.clear()
 	status = "Offline"
 	local_team = 0
+	requested_team = -1
+	local_spawn = district.map_spawn
 	player.health = 100
 	player.throw_stock = [2, 2, 2]
 	player.blind = 0
@@ -254,7 +265,7 @@ func _failed() -> void:
 
 func _connected() -> void:
 	status = "Connected; waiting for arena"
-	arena_ready.rpc_id(1, district.map_id, local_name)
+	arena_ready.rpc_id(1, district.map_id, local_name, requested_team)
 
 func update_host_status() -> void:
 	status = "Hosting UDP %d · %d connected\n%s" % [host_port, multiplayer.get_peers().size(), host_addresses]
@@ -271,7 +282,7 @@ func _peer_disconnected(id: int) -> void:
 		update_host_status()
 
 @rpc("any_peer", "call_remote", "reliable")
-func arena_ready(client_map: String, nickname := "") -> void:
+func arena_ready(client_map: String, nickname := "", team_choice := -1) -> void:
 	if mode != "host": return
 	var id := multiplayer.get_remote_sender_id()
 	if id <= 1 or actors.has(id): return
@@ -279,10 +290,12 @@ func arena_ready(client_map: String, nickname := "") -> void:
 		require_map.rpc_id(id, district.map_id)
 		return
 	var team := 1
-	var humans := [1, 0]
+	var humans := [0, 0]
+	humans[local_team] = 1
 	for unit in actors.values():
 		if not unit.bot: humans[unit.team] += 1
 	if humans[0] < humans[1]: team = 0
+	if team_choice in [0, 1]: team = team_choice
 	add_actor(id, team, false, spawn_position(team, 6 + humans[team]))
 	set_participant_profile(id, team, nickname)
 	accept_player.rpc_id(id, team)
@@ -301,7 +314,7 @@ func require_map(map_id: String) -> void:
 	redirect_to_map.call_deferred(map_id)
 
 func redirect_to_map(map_id: String) -> void:
-	if Flow.launch(get_tree(), "join", map_id, join_address, join_port) != OK:
+	if Flow.launch(get_tree(), "join", map_id, join_address, join_port, round_duration, requested_team) != OK:
 		disconnect_session()
 		status = "Host map is not installed"
 

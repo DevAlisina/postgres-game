@@ -25,6 +25,9 @@ const Explorer = preload("res://game/character/explorer.gd")
 const EquipmentPreview = preload("res://game/equipment/equipment_preview.gd")
 const EnvironmentPulse = preload("res://game/equipment/environment_pulse.gd")
 
+const ControlLayout = preload("res://game/ui/control_layout.gd")
+var control_layout := ControlLayout.new()
+var editing_controls := false
 var camera := Camera3D.new()
 var move_finger := -1
 var look_finger := -1
@@ -76,6 +79,7 @@ var use_queued := false
 var reverb := AudioEffectReverb.new()
 
 func _ready() -> void:
+	control_layout.load_saved()
 	collision_layer = 4
 	collision_mask = 1
 	var capsule := CapsuleShape3D.new()
@@ -130,7 +134,7 @@ func _physics_process(delta: float) -> void:
 		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
 	)
-	var touch_strength := stick_offset.length() / STICK_RADIUS
+	var touch_strength := stick_offset.length() / move_radius()
 	var touch_move := stick_offset.normalized() * smoothstep(0.09, RUN_ENTER, touch_strength)
 	var movement := (keyboard + touch_move).limit_length()
 	sprinting = wants_sprint(stick_offset, keyboard, Input.is_physical_key_pressed(KEY_SHIFT))
@@ -242,16 +246,29 @@ func equipment_button_center() -> Vector2:
 	var screen := get_viewport().get_visible_rect().size
 	return Vector2(screen.x - 54.0, screen.y * 0.28)
 
+func control_rect(key: String) -> Rect2:
+	return control_layout.rect(key,get_viewport().get_visible_rect().size)
+
+func control_scale(key: String) -> float:
+	return control_rect(key).size.x / control_layout.base_rect(key,get_viewport().get_visible_rect().size).size.x
+
+func move_radius() -> float:
+	return control_rect("move").size.x * .5
+
+func fire_radius() -> float:
+	return control_rect("fire").size.x * .5
+
+func jump_radius() -> float:
+	return control_rect("jump").size.x * .5
+
 func fire_button_center() -> Vector2:
-	var screen := get_viewport().get_visible_rect().size
-	return Vector2(screen.x - 56.0, screen.y * 0.56)
+	return control_rect("fire").get_center()
 
 func jump_center() -> Vector2:
-	return fire_button_center() + Vector2(0, 96)
+	return control_rect("jump").get_center()
 
 func weapon_slot() -> Rect2:
-	var size := get_viewport().get_visible_rect().size
-	return Rect2(Vector2(size.x * 0.5 - 114, size.y - 58), Vector2(228, 48))
+	return control_rect("weapon")
 
 func update_fire_preview_input() -> void:
 	if is_instance_valid(arena) and not arena.combat_active(): return
@@ -267,15 +284,14 @@ func toggle_equipment_preview() -> void:
 	avatar.update_carry_pose()
 
 func interaction_rect() -> Rect2:
-	var screen := get_viewport().get_visible_rect().size
-	return Rect2(Vector2(screen.x - 255.0, screen.y - 112.0), Vector2(145.0, 56.0))
+	return control_rect("door")
 
 func wants_sprint(offset: Vector2, keyboard: Vector2, shift: bool) -> bool:
 	# Hysteresis keeps the mode from flickering at the outer ring.
 	var threshold := RUN_EXIT if sprinting else RUN_ENTER
-	var touch_run := offset.length() >= STICK_RADIUS * threshold and offset.normalized().y <= -RUN_FORWARD_CONE
+	var touch_run := offset.length() >= move_radius() * threshold and offset.normalized().y <= -RUN_FORWARD_CONE
 	var keyboard_run := shift and keyboard.y < 0.0 and keyboard.normalized().y <= -RUN_FORWARD_CONE
-	return (touch_run or keyboard_run) and (keyboard + offset / STICK_RADIUS).y < -0.1
+	return (touch_run or keyboard_run) and (keyboard + offset / move_radius()).y < -0.1
 
 func set_character_quality(quality: int) -> void:
 	avatar.set_quality(quality)
@@ -313,7 +329,7 @@ func _notification(what: int) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _input(event: InputEvent) -> void:
-	if menu_open or health <= 0 or (is_instance_valid(arena) and arena.round_phase == "results"): return
+	if editing_controls or menu_open or health <= 0 or (is_instance_valid(arena) and arena.round_phase == "results"): return
 	if is_instance_valid(arena):
 		var point := Vector2(-999,-999)
 		if event is InputEventScreenTouch and event.pressed: point = event.position
@@ -359,36 +375,32 @@ func _input(event: InputEvent) -> void:
 			throw_menu = false
 			get_viewport().set_input_as_handled()
 			return
-		if throw_aim and fire_button_center().distance_to(point) <= ACTION_RADIUS:
+		if throw_aim and fire_button_center().distance_to(point) <= fire_radius():
 			release_throw()
 			get_viewport().set_input_as_handled()
 			return
 	if event is InputEventScreenTouch:
 		touch_seen = true
 		if event.pressed:
-			if event.position.distance_to(jump_center()) <= ACTION_RADIUS:
+			if event.position.distance_to(jump_center()) <= jump_radius():
 				jump_requested = true
 				return
 			if weapon_slot().has_point(event.position):
 				request_reload()
 				return
-			if event.position.distance_to(fire_button_center()) <= ACTION_RADIUS:
+			if event.position.distance_to(fire_button_center()) <= fire_radius():
 				if fire_finger == -1:
 					fire_finger = event.index
 					update_fire_preview_input()
 				get_viewport().set_input_as_handled()
 				return
-			if event.position.distance_to(equipment_button_center()) <= 34.0:
-				toggle_equipment_preview()
-				get_viewport().set_input_as_handled()
-				return
 			if is_instance_valid(focused_door) and interaction_rect().has_point(event.position):
 				use_queued = true
 				return
-			if event.position.x < get_viewport().get_visible_rect().size.x * 0.5:
+			if (control_rect("move").has_point(event.position) if control_layout.values.has("move") else event.position.x < get_viewport().get_visible_rect().size.x * 0.5):
 				if move_finger == -1:
 					move_finger = event.index
-					stick_origin = event.position
+					stick_origin = control_rect("move").get_center() if control_layout.values.has("move") else event.position
 					stick_offset = Vector2.ZERO
 			elif look_finger == -1:
 				look_finger = event.index
@@ -405,7 +417,7 @@ func _input(event: InputEvent) -> void:
 				look_finger = -1
 	elif event is InputEventScreenDrag:
 		if event.index == move_finger:
-			stick_offset = (event.position - stick_origin).limit_length(STICK_RADIUS)
+			stick_offset = (event.position - stick_origin).limit_length(move_radius())
 		elif event.index == fire_finger or event.index == look_finger:
 			# The captured action finger keeps firing until release, even outside the fixed button.
 			look(event.relative)
@@ -423,19 +435,15 @@ func _input(event: InputEvent) -> void:
 			fire_mouse_held = false
 			update_fire_preview_input()
 			return
-		if not mouse_captured and event.position.distance_to(jump_center()) <= ACTION_RADIUS:
+		if not mouse_captured and event.position.distance_to(jump_center()) <= jump_radius():
 			jump_requested = true
 			return
 		if not mouse_captured and weapon_slot().has_point(event.position):
 			request_reload()
 			return
-		if mouse_captured or event.position.distance_to(fire_button_center()) <= ACTION_RADIUS:
+		if mouse_captured or event.position.distance_to(fire_button_center()) <= fire_radius():
 			fire_mouse_held = true
 			update_fire_preview_input()
-			get_viewport().set_input_as_handled()
-			return
-		if event.position.distance_to(equipment_button_center()) <= 34.0:
-			toggle_equipment_preview()
 			get_viewport().set_input_as_handled()
 			return
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -472,8 +480,8 @@ func reset_controls() -> void:
 	jump_requested = false
 	use_queued = false
 
-func gear_button(i: int) -> Rect2:
-	return Rect2(Vector2(12+i*88,get_viewport().get_visible_rect().size.y*0.28),Vector2(84,38))
+func gear_button(_i: int) -> Rect2:
+	return control_rect("loadout")
 
 func apply_flash(duration: float) -> void:
 	if health > 0: blind = maxf(blind,duration)
@@ -508,12 +516,15 @@ func catalog_box(kind: int, index: int) -> Rect2:
 	return Rect2(origin, Vector2(width, height))
 
 func throw_box(row: int) -> Rect2:
-	var slot := weapon_slot()
-	return Rect2(Vector2(slot.end.x + 5, slot.position.y - row*49), Vector2(104,48))
+	var box := control_rect("throw")
+	return Rect2(box.position + Vector2(0, row*49*control_scale("throw")*throw_direction()), box.size)
+
+func throw_direction() -> float:
+	return 1.0 if control_rect("throw").position.y < 98*control_scale("throw") else -1.0
 
 func throw_chevron() -> Rect2:
 	var box := throw_box(0)
-	return Rect2(box.position + Vector2(76,0), Vector2(28,48))
+	return Rect2(box.position + Vector2(box.size.x*76.0/104.0,0),Vector2(box.size.x*28.0/104.0,box.size.y))
 
 func set_throw_aim(enabled: bool) -> void:
 	throw_aim = enabled and throw_stock[throwable] > 0

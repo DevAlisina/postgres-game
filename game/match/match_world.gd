@@ -52,7 +52,17 @@ func _ready() -> void:
 	set_legacy_lighting(false)
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
+	var death_tint := ColorRect.new()
+	death_tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	death_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var death_material := ShaderMaterial.new()
+	death_material.shader = preload("res://game/ui/death_tint.gdshader")
+	death_tint.material = death_material
+	death_tint.hide()
+	canvas.add_child(death_tint)
 	var hud := HUD.new()
+	hud.death_tint = death_tint
+	hud.process_mode = Node.PROCESS_MODE_ALWAYS
 	hud.player = player
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(hud)
@@ -67,7 +77,9 @@ func _ready() -> void:
 	debug_menu.navigation = pause_menu
 	debug_menu.closed.connect(pause_menu.settings_closed)
 	add_child(pause_menu)
+	arena.requested_team = int(launch.get("team", -1))
 	if launch.get("mode") in ["offline", "host"]:
+		arena.select_local_team(arena.requested_team)
 		arena.start_round(int(launch.get("duration",300)))
 	# Scene entry uses the same arena operations as the original debug controls.
 	match launch.get("mode", "offline"):

@@ -25,6 +25,12 @@ func verify() -> void:
 	touch.position = p.equipment_button_center()
 	touch.pressed = true
 	p._input(touch)
+	assert(not p.equipment.inspecting, "The removed touch button must not open inspection")
+	p.reset_controls()
+	var inspect_key := InputEventKey.new()
+	inspect_key.physical_keycode = KEY_I
+	inspect_key.pressed = true
+	p._input(inspect_key)
 	assert(p.equipment.inspecting)
 	assert(p.equipment.get_parent() == p.camera)
 	assert(p.look_finger == -1)
@@ -32,7 +38,7 @@ func verify() -> void:
 	var angle: float = p.equipment.inspection_angle
 	p.equipment._process(0.2)
 	assert(p.equipment.inspection_angle > angle)
-	p._input(touch)
+	p._input(inspect_key)
 	assert(not p.equipment.inspecting)
 	assert(p.equipment.get_parent() == p.avatar.equipment_anchor)
 	touch.position = p.fire_button_center()
@@ -57,5 +63,5 @@ func verify() -> void:
 	assert(p.avatar.preview_time < 0.0 and p.avatar.equipment_anchor.transform.is_equal_approx(initial))
 	p.toggle_equipment_preview()
 	assert(not p.environment_pulse.source_flash.visible)
-	print("PASS: asset, bone attachment, inspection display, touch without camera drag, preview flash and clear")
+	print("PASS: asset, bone attachment, inspection keyboard mechanism, removed touch button, preview flash and clear")
 	quit()

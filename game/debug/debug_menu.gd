@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const ControlEditor = preload("res://game/ui/control_editor.gd")
+var control_editor: Control
 const Settings = preload("res://game/debug/render_settings.gd")
 const Overlay = preload("res://game/debug/performance_overlay.gd")
 const Benchmark = preload("res://game/debug/render_benchmark.gd")
@@ -64,6 +66,9 @@ func _input(event: InputEvent) -> void:
 
 func toggle_menu() -> void:
 	if benchmark.active: return
+	if is_instance_valid(control_editor):
+		control_editor.close_editor(false)
+		return
 	opened = not opened
 	if opened:
 		previous_pause = get_tree().paused
@@ -134,6 +139,11 @@ func build_menu() -> void:
 	column.add_theme_constant_override("separation",8)
 	scroll.add_child(column)
 	build_match_controls()
+	section("USER INTERFACE")
+	var layout_button := Button.new()
+	layout_button.text = "Customize touch controls"
+	layout_button.pressed.connect(open_control_editor)
+	column.add_child(layout_button)
 	section("DIAGNOSTICS")
 	toggle("overlay","Performance overlay")
 	var start := Button.new()
@@ -360,3 +370,15 @@ func _process(_delta: float) -> void:
 	host_button.disabled = arena.mode != "offline"
 	join_button.disabled = arena.mode != "offline"
 	leave_button.disabled = arena.mode == "offline"
+
+func open_control_editor() -> void:
+	if not opened or is_instance_valid(control_editor) or benchmark.active: return
+	panel.hide()
+	control_editor = ControlEditor.new()
+	control_editor.player = district.player
+	control_editor.finished.connect(func(_saved: bool):
+		control_editor = null
+		Input.emulate_mouse_from_touch = true
+		panel.show()
+	)
+	add_child(control_editor)

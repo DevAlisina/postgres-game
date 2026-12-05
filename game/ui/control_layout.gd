@@ -1,0 +1,51 @@
+extends RefCounted
+## Local-only HUD coordinates; centers are normalized to the visible viewport.
+const PATH := "user://control_layout.cfg"
+const KEYS := ["move", "fire", "jump", "loadout", "weapon", "throw", "door"]
+const LABELS := ["Move", "Fire", "Jump", "Loadout", "Reload", "Throwables", "Use door"]
+var values := {}
+
+func load_saved() -> void:
+	values.clear()
+	var cfg := ConfigFile.new()
+	if cfg.load(PATH) != OK: return
+	for key in KEYS:
+		if not cfg.has_section_key(key,"center"): continue
+		var center: Variant = cfg.get_value(key, "center", null)
+		var scale: Variant = cfg.get_value(key, "scale", 1.0)
+		if center is Vector2 and center.is_finite() and (scale is float or scale is int) and is_finite(float(scale)):
+			values[key] = {"center": center.clamp(Vector2.ZERO, Vector2.ONE), "scale": clampf(float(scale), .65, 1.8)}
+
+func save() -> Error:
+	var cfg := ConfigFile.new()
+	for key in values:
+		cfg.set_value(key, "center", values[key].center)
+		cfg.set_value(key, "scale", values[key].scale)
+	return cfg.save(PATH)
+
+func base_rect(key: String, screen: Vector2) -> Rect2:
+	match key:
+		"move": return Rect2(screen * Vector2(.18,.72) - Vector2(86,86), Vector2(172,172))
+		"fire": return Rect2(Vector2(screen.x-96,screen.y*.56-40),Vector2(80,80))
+		"jump": return Rect2(Vector2(screen.x-96,screen.y*.56+56),Vector2(80,80))
+		"loadout": return Rect2(Vector2(12,screen.y*.28),Vector2(84,38))
+		"weapon": return Rect2(Vector2(screen.x*.5-114,screen.y-58),Vector2(228,48))
+		"throw": return Rect2(Vector2(screen.x*.5+119,screen.y-58),Vector2(104,48))
+		"door": return Rect2(Vector2(screen.x-255,screen.y-112),Vector2(145,56))
+	return Rect2()
+
+func rect(key: String, screen: Vector2) -> Rect2:
+	var base := base_rect(key, screen)
+	if not values.has(key): return base
+	var entry: Dictionary = values[key]
+	var size := base.size * float(entry.scale)
+	var half := size * .5
+	var center: Vector2 = (entry.center * screen).clamp(half, (screen-half).max(half))
+	return Rect2(center-half,size)
+
+func place(key: String, center: Vector2, scale: float, screen: Vector2) -> void:
+	if key not in KEYS or not center.is_finite() or not is_finite(scale): return
+	scale = clampf(scale,.65,1.8)
+	var half := base_rect(key,screen).size * scale * .5
+	center = center.clamp(half,(screen-half).max(half))
+	values[key] = {"center": center / screen.max(Vector2.ONE), "scale": scale}

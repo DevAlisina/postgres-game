@@ -101,8 +101,13 @@ func verify() -> void:
 	assert(scene.player.damage_flash == 0)
 	arena.damage(scene.player, 100, 1)
 	assert(scene.player.health == 0 and arena.scores[1] == 1)
+	await process_frame
+	await process_frame
+	assert(hud.death_tint.visible)
 	for i in range(165):
 		await physics_frame
 	assert(scene.player.health > 0)
-	print("PASS: team counts, pathfinding, movement, controls, damage pulse, respawn")
+	await process_frame
+	assert(not hud.death_tint.visible)
+	print("PASS: team counts, pathfinding, movement, controls, damage pulse, local death tint, respawn")
 	quit()

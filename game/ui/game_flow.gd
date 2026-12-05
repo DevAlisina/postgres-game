@@ -58,10 +58,10 @@ static func consume() -> Dictionary:
 	pending.clear()
 	return result
 
-static func launch(tree: SceneTree, mode: String, map_id: String, address := "", port := DEFAULT_PORT, duration := 300) -> Error:
+static func launch(tree: SceneTree, mode: String, map_id: String, address := "", port := DEFAULT_PORT, duration := 300, team := -1) -> Error:
 	for map in MAPS:
 		if map.id == map_id:
-			pending = {"mode":mode, "map":map_id, "address":address, "port":port, "duration":duration}
+			pending = {"mode":mode, "map":map_id, "address":address, "port":port, "duration":duration, "team":team}
 			tree.paused = false
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			Input.emulate_mouse_from_touch = false

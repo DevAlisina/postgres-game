@@ -17,6 +17,7 @@ var name_input: LineEdit
 var name_error: Label
 var round_duration := 300
 var launching := false
+var team_dialog: ConfirmationDialog
 var preview_model: Node3D
 var preview_animator: AnimationPlayer
 
@@ -303,14 +304,17 @@ func join_manual() -> void:
 		return
 	start("join", Flow.MAPS[0].id, endpoint.address, endpoint.port)
 
-func start(mode: String, map: String, address := "", port := Flow.DEFAULT_PORT) -> void:
+func start(mode: String, map: String, address := "", port := Flow.DEFAULT_PORT, team := -1) -> void:
 	if launching: return
 	if Flow.player_name().is_empty() and DisplayServer.get_name() != "headless":
 		prompt_name()
 		return
+	if mode != "settings" and team == -1 and DisplayServer.get_name() != "headless":
+		prompt_team(mode, map, address, port)
+		return
 	launching = true
 	discovery.stop()
-	var err := Flow.launch(get_tree(), mode, map, address, port, round_duration)
+	var err := Flow.launch(get_tree(), mode, map, address, port, round_duration, team)
 	if err != OK:
 		launching = false
 		Input.emulate_mouse_from_touch = true
@@ -319,9 +323,11 @@ func start(mode: String, map: String, address := "", port := Flow.DEFAULT_PORT) 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready() and view != "main":
-		show_main()
+		if is_instance_valid(team_dialog): close_team_dialog()
+		else: show_main()
 
 func _input(event: InputEvent) -> void:
+	if is_instance_valid(team_dialog): return
 	if event is InputEventKey and event.physical_keycode == KEY_ESCAPE and event.pressed and not event.echo and view != "main":
 		get_viewport().set_input_as_handled()
 		show_main()
@@ -332,3 +338,31 @@ func map_load_failed() -> void:
 	launching = false
 	Input.emulate_mouse_from_touch = true
 	show_main()
+
+func close_team_dialog() -> void:
+	if is_instance_valid(team_dialog):
+		team_dialog.hide()
+		team_dialog.queue_free()
+		team_dialog = null
+
+func finish_team_choice(mode: String, map: String, address: String, port: int, team: int) -> void:
+	close_team_dialog()
+	start(mode, map, address, port, team)
+
+func prompt_team(mode: String, map: String, address: String, port: int) -> void:
+	if is_instance_valid(team_dialog): return
+	team_dialog = ConfirmationDialog.new()
+	team_dialog.title = "Choose your team"
+	team_dialog.dialog_text = "Select a team for this match."
+	team_dialog.theme = theme
+	team_dialog.exclusive = true
+	team_dialog.ok_button_text = "Blue"
+	team_dialog.cancel_button_text = "Back"
+	team_dialog.get_ok_button().modulate = Color("#68bcff")
+	var red := team_dialog.add_button("Red", true, "red")
+	red.modulate = Color("#ff777c")
+	team_dialog.confirmed.connect(func(): finish_team_choice(mode, map, address, port, 0))
+	team_dialog.custom_action.connect(func(_action): finish_team_choice(mode, map, address, port, 1))
+	team_dialog.canceled.connect(close_team_dialog)
+	add_child(team_dialog)
+	team_dialog.popup_centered(Vector2i(320, 150))
