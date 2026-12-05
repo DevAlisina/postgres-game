@@ -15,3 +15,8 @@ android/.build_version
 # Godot extracts these embedded furniture textures during GLB import.
 /game/block12/models/*.jpg
 /game/block12/models/*.jpg.import
+
+# Original tank GLB contains its own textures; these are extracted by Godot.
+/game/tank/assets/154_sector07_tank_*.jpg
+/game/tank/assets/154_sector07_tank_*.jpg.import
+/game/tank/assets/map/

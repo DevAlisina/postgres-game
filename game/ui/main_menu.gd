@@ -216,10 +216,16 @@ func show_main() -> void:
 		Flow.message = ""
 	spacer()
 
-func show_maps(mode: String) -> void:
+func show_maps(mode: String, game_type := "infantry") -> void:
 	reset_view("maps")
 	selected_mode = mode
 	heading("Select map", "SINGLE PLAYER" if mode == "offline" else "CREATE MULTIPLAYER")
+	var types := OptionButton.new()
+	types.add_item("Infantry battle")
+	types.add_item("Tank battle")
+	types.select(0 if game_type == "infantry" else 1)
+	types.item_selected.connect(func(i: int): show_maps(mode,"infantry" if i == 0 else "tank"))
+	content.add_child(types)
 	var group := ButtonGroup.new()
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -228,9 +234,11 @@ func show_maps(mode: String) -> void:
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
-	selected_map = Flow.MAPS[0].id
+	selected_map = ""
 	for map in Flow.MAPS:
+		if map.type != game_type: continue
 		var id: String = map.id
+		if selected_map.is_empty(): selected_map = id
 		var button := MenuTheme.button(map.name, func(): selected_map = id)
 		button.toggle_mode = true
 		button.button_group = group

@@ -51,6 +51,11 @@ func _ready() -> void:
 	arena.player = player
 	player.arena = arena
 	add_child(arena)
+	var handshake := preload("res://game/match/map_handshake.gd").new()
+	handshake.name = "MapHandshake"
+	handshake.map_id = map_id
+	handshake.session = arena
+	add_child(handshake)
 	for door in doors.values(): door.participants = arena
 	set_legacy_lighting(false)
 	var canvas := CanvasLayer.new()

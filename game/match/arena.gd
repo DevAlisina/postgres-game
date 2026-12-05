@@ -137,7 +137,8 @@ func advance_round(delta: float) -> void:
 			if a[3] != b[3]: return a[3] > b[3]
 			return a[0] < b[0])
 		if mode == "host" and not multiplayer.get_peers().is_empty():
-			finish_remote.rpc(scores, standings)
+			for peer in multiplayer.get_peers():
+				if actors.has(peer): finish_remote.rpc_id(peer,scores,standings)
 
 @rpc("authority", "call_remote", "reliable")
 func finish_remote(tally: Array, rows: Array) -> void:
@@ -320,7 +321,13 @@ func _failed() -> void:
 
 func _connected() -> void:
 	status = "Connected; waiting for arena"
-	arena_ready.rpc_id(1, district.map_id, local_name, requested_team)
+	district.get_node("MapHandshake").request_map.rpc_id(1)
+
+func negotiated_map(host_map: String) -> void:
+	if host_map != district.map_id:
+		require_map(host_map)
+	else:
+		arena_ready.rpc_id(1, district.map_id, local_name, requested_team)
 
 func update_host_status() -> void:
 	status = "Hosting UDP %d · %d connected\n%s" % [host_port, multiplayer.get_peers().size(), host_addresses]
@@ -757,7 +764,8 @@ func broadcast() -> void:
 		# a character. Ordered actor snapshots also correct door interpolation.
 		var angles := PackedFloat32Array()
 		for door in district.doors.values(): angles.append(door.rotation.y)
-		snapshot.rpc(snapshot_serial, states, scores, counts, angles, [round_phase, round_left, standings])
+		for peer in multiplayer.get_peers():
+			if actors.has(peer): snapshot.rpc_id(peer,snapshot_serial, states, scores, counts, angles, [round_phase, round_left, standings])
 
 @rpc("authority", "call_remote", "unreliable_ordered", 2)
 func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array, angles: PackedFloat32Array = PackedFloat32Array(), round_state: Array = []) -> void:
@@ -958,7 +966,9 @@ func launch(unit: Node,kind: int,team_id: int,forward: Vector3) -> void:
 	var motion := forward*9+Vector3.UP*3
 	var source_id: int = 1 if unit == player else unit.participant_id
 	show_throw(kind,origin,motion,team_id,source_id)
-	if mode == "host": show_throw.rpc(kind,origin,motion,team_id,source_id)
+	if mode == "host":
+		for peer in multiplayer.get_peers():
+			if actors.has(peer): show_throw.rpc_id(peer,kind,origin,motion,team_id,source_id)
 
 func sphere(color: Color,radius: float,pos: Vector3) -> MeshInstance3D:
 	var n := MeshInstance3D.new()
@@ -1005,7 +1015,9 @@ func step_effects(delta: float) -> void:
 					var ground := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at+Vector3.UP*.1,at-Vector3.UP*3,1))
 					if not ground.is_empty(): at = ground.position
 				burst(p.kind,at,p.team,p.source)
-				if mode == "host": burst.rpc(p.kind,at,p.team,p.source)
+				if mode == "host":
+					for peer in multiplayer.get_peers():
+						if actors.has(peer): burst.rpc_id(peer,p.kind,at,p.team,p.source)
 			n.queue_free()
 			projectiles.erase(p)
 	for cloud in clouds.duplicate():
@@ -1064,7 +1076,9 @@ func extra_pellets(unit: Node,origin: Vector3,direction: Vector3,team_id: int) -
 ## Own predicted sounds are never echoed to the same player.
 func emit_audio(kind: int, source_id: int, at: Vector3, weapon: int) -> void:
 	if source_id != 1: play_audio(kind,source_id,at,weapon)
-	if mode == "host": play_audio.rpc(kind,source_id,at,weapon)
+	if mode == "host":
+		for peer in multiplayer.get_peers():
+			if actors.has(peer): play_audio.rpc_id(peer,kind,source_id,at,weapon)
 
 @rpc("authority","call_remote","reliable")
 func play_audio(kind: int,source_id: int,at: Vector3,weapon: int) -> void:
