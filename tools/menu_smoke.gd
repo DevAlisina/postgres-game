@@ -18,9 +18,19 @@ func verify() -> void:
 	assert(change_scene_to_file(Flow.MENU) == OK)
 	await scene_changed
 	var menu: Node = current_scene
+	menu.prompt_name()
+	menu.name_input.text = "   "
+	menu.confirm_name()
+	assert(is_instance_valid(menu.name_dialog))
+	menu.name_input.text = "Test Pilot"
+	menu.confirm_name()
+	assert(Flow.player_name() == "Test Pilot")
+	await process_frame
+	var music := root.get_node("MenuMusic")
 	assert(menu.view == "main" and menu.preview_animator.current_animation == "Idle")
 	menu.show_join()
 	assert(menu.view == "join" and menu.discovery.mode == "scan")
+	assert(root.get_node("MenuMusic") == music)
 	menu.manual.text = "not an ip"
 	menu.join_manual()
 	assert(not menu.launching and "valid IP" in menu.status.text)
@@ -28,10 +38,12 @@ func verify() -> void:
 	assert(menu.discovery.mode == "")
 	menu.show_maps("offline")
 	assert(menu.view == "maps" and menu.selected_map == "sector07")
+	assert(root.get_node("MenuMusic") == music)
 	menu.start("offline", menu.selected_map)
 	await scene_changed
 	var district: Node = current_scene
 	assert(district.arena.mode == "offline")
+	assert(district.arena.local_name == "Test Pilot" and not root.has_node("MenuMusic"))
 	var pause_menu: Node = district.get_node("PauseMenu")
 	var debug: Node = district.get_node("DebugMenu")
 	debug.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
@@ -53,6 +65,7 @@ func verify() -> void:
 	debug = district.get_node("DebugMenu")
 	pause_menu = district.get_node("PauseMenu")
 	assert(debug.opened and pause_menu.settings_only and paused)
+	assert(root.has_node("MenuMusic"))
 	debug.toggle_menu()
 	await scene_changed
 	menu = current_scene

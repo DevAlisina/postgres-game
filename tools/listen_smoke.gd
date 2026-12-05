@@ -10,6 +10,7 @@ func verify() -> void:
 	var arena: Node
 	var is_host := "--host" in OS.get_cmdline_user_args()
 	if is_host:
+		assert(Flow.save_player_name("Host Pilot") == OK)
 		scene = load("res://game/sector07/district.tscn").instantiate()
 		root.add_child(scene)
 		arena = scene.arena
@@ -23,6 +24,7 @@ func verify() -> void:
 				remote = arena.actors.values()[0]
 				break
 		assert(is_instance_valid(remote))
+		assert(arena.participant_name(remote.participant_id) == "Join Pilot")
 		var start: Vector3 = remote.position
 		for i in range(160): await physics_frame
 		assert(remote.position.distance_to(start) > 0.6, "Host must simulate remote input")
@@ -42,6 +44,7 @@ func verify() -> void:
 		print("PASS: host spawned and simulated client")
 		arena.disconnect_session()
 	else:
+		assert(Flow.save_player_name("Join Pilot") == OK)
 		# Use the real title screen and click the discovered device row. Loopback
 		# query target makes the test stable in CI's isolated network namespace.
 		assert(change_scene_to_file(Flow.MENU) == OK)
@@ -83,6 +86,7 @@ func verify() -> void:
 		assert(arena.clouds.any(func(c): return c.kind == 1),"Smoke must reach the client")
 		assert(arena.received_audio_events > 0,"Reliable audio event must reach the client")
 		assert(arena.actors.size() == 4)
+		assert(arena.participant_name(1) == "Host Pilot" and arena.participant_team(1) == 0)
 		assert(scene.player.avatar.reload_duration == 3.0 and scene.player.avatar.reload_left > 0.0)
 		var host_actor: Node = arena.actors[1]
 		for i in range(30):

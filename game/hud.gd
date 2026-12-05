@@ -13,6 +13,9 @@ func _draw() -> void:
 	var screen := get_viewport_rect().size
 	if not is_instance_valid(player):
 		return
+	if is_instance_valid(player.arena) and player.arena.round_phase == "results":
+		draw_round(screen)
+		return
 	if player.smoke_cover > 0:
 		draw_rect(Rect2(Vector2.ZERO,screen),Color(.30,.35,.38,player.smoke_cover*.86))
 	for i in range(1):
@@ -210,16 +213,43 @@ func draw_round(screen: Vector2) -> void:
 		draw_rect(Rect2(Vector2.ZERO, screen), Color("#0c121aee"))
 		var title := "Draw"
 		if a.scores[0] != a.scores[1]: title = "Blue wins" if a.scores[0] > a.scores[1] else "Red wins"
-		var width := minf(460, screen.x - 28)
+		var width := minf(650, screen.x - 28)
 		var left := (screen.x - width) * 0.5
-		draw_string(font, Vector2(left, 50), "%s   %d–%d" % [title,a.scores[0],a.scores[1]], HORIZONTAL_ALIGNMENT_CENTER,width,26)
-		draw_string(font, Vector2(left, 82), "Participant                 Kills / Deaths / Damage", HORIZONTAL_ALIGNMENT_CENTER,width,15)
-		var row_height := minf(23.0, (screen.y - 115.0) / maxi(1,a.standings.size()))
+		draw_string(font, Vector2(left, 42), "%s   %d–%d" % [title,a.scores[0],a.scores[1]], HORIZONTAL_ALIGNMENT_CENTER,width,26)
+		var top := 58.0
+		var header_height := 28.0
+		var row_height := minf(28.0, (screen.y - top - header_height - 16.0) / maxi(1,a.standings.size()))
+		var cell_widths := [width * .08, width * .43, width * .15, width * .16, width * .18]
+		var headers := ["#", "Participant", "Kills", "Deaths", "Damage"]
+		draw_rect(Rect2(left,top,width,header_height),Color("#253747"))
+		var x := left
+		for col in range(headers.size()):
+			var cell: float = cell_widths[col]
+			draw_string(font, Vector2(x+5,top+19), headers[col], HORIZONTAL_ALIGNMENT_LEFT if col == 1 else HORIZONTAL_ALIGNMENT_CENTER, cell-10, 13, Color("#c1d5de"))
+			x += cell
 		for i in range(a.standings.size()):
 			var row: Array = a.standings[i]
-			var name := "You" if row[0] == multiplayer.get_unique_id() else ("NPC %d" % -row[0] if row[0] < 0 else "Player %d" % row[0])
-			draw_string(font, Vector2(left, 101 + i * row_height), "%d. %s" % [i+1,name], HORIZONTAL_ALIGNMENT_LEFT,-1,maxi(8,mini(16,int(row_height))))
-			draw_string(font, Vector2(left+width-160, 101 + i * row_height), "%d     %d     %d" % [row[1],row[2],row[3]], HORIZONTAL_ALIGNMENT_RIGHT,160,maxi(8,mini(16,int(row_height))))
+			var nickname: String = str(row[4]) if row.size() >= 6 else a.participant_name(row[0])
+			var team_id: int = int(row[5]) if row.size() >= 6 else a.participant_team(row[0])
+			var ink := Color("#68bcff") if team_id == 0 else (Color("#ff777c") if team_id == 1 else Color.WHITE)
+			var y := top + header_height + i * row_height
+			var font_size := maxi(7,mini(16,int(row_height)-2))
+			var baseline := y + (row_height + font.get_ascent(font_size) - font.get_descent(font_size)) * .5
+			draw_rect(Rect2(left,y,width,row_height),Color("#192a38") if i%2 == 0 else Color("#13202b"))
+			if row[0] == multiplayer.get_unique_id():
+				draw_rect(Rect2(left,y,3,row_height),ink)
+			var values := [str(i+1),nickname,str(row[1]),str(row[2]),str(row[3])]
+			x = left
+			for col in range(values.size()):
+				var cell: float = cell_widths[col]
+				draw_string(font, Vector2(x+5,baseline),values[col],HORIZONTAL_ALIGNMENT_LEFT if col == 1 else HORIZONTAL_ALIGNMENT_CENTER,cell-10,font_size,ink if col == 1 else Color.WHITE)
+				x += cell
+		var bottom: float = top + header_height + a.standings.size() * row_height
+		x = left
+		for cell in cell_widths:
+			draw_line(Vector2(x,top),Vector2(x,bottom),Color("#354958"))
+			x += cell
+		draw_rect(Rect2(left,top,width,bottom-top),Color("#354958"),false,1.0)
 		return
 	var caption := "%02d:%02d" % [seconds / 60, seconds % 60]
 	if a.round_phase == "warmup":

@@ -6,6 +6,52 @@ const DEFAULT_PORT := 24567
 const MAPS := [{"id":"sector07", "name":"Sector 07", "scene":"res://game/sector07/district.tscn"}, {"id":"block12", "name":"Block 12 / Apartments", "scene":"res://game/block12/block12.tscn"}]
 static var pending: Dictionary = {}
 static var message := ""
+const PROFILE_PATH := "user://player_profile.cfg"
+const MAX_NAME_LENGTH := 24
+
+static func clean_name(raw: String) -> String:
+	var result := ""
+	for ch in raw.strip_edges():
+		var code: int = ch.unicode_at(0)
+		if code < 32 or (code >= 127 and code <= 159) or (code >= 0x202a and code <= 0x202e) or (code >= 0x2066 and code <= 0x2069): continue
+		result += ch
+		if result.length() >= MAX_NAME_LENGTH: break
+	return result.strip_edges()
+
+static func player_name() -> String:
+	var profile := ConfigFile.new()
+	if profile.load(PROFILE_PATH) != OK: return ""
+	return clean_name(str(profile.get_value("player", "nickname", "")))
+
+static func save_player_name(raw: String) -> Error:
+	var nickname := clean_name(raw)
+	if nickname.is_empty(): return ERR_INVALID_PARAMETER
+	var profile := ConfigFile.new()
+	profile.set_value("player", "nickname", nickname)
+	return profile.save(PROFILE_PATH)
+
+static func start_menu_music(tree: SceneTree) -> AudioStreamPlayer:
+	var music := tree.root.get_node_or_null("MenuMusic") as AudioStreamPlayer
+	if music != null: return music
+	music = AudioStreamPlayer.new()
+	music.name = "MenuMusic"
+	music.process_mode = Node.PROCESS_MODE_ALWAYS
+	music.stream = preload("res://game/audio/menu_theme.mp3")
+	music.volume_db = -60
+	tree.root.add_child(music)
+	if DisplayServer.get_name() != "headless":
+		music.finished.connect(func(): music.play())
+		music.play()
+		music.create_tween().tween_property(music, "volume_db", -13.0, 1.5)
+	return music
+
+static func stop_menu_music(tree: SceneTree) -> void:
+	var music := tree.root.get_node_or_null("MenuMusic") as AudioStreamPlayer
+	if music != null:
+		music.stop()
+		tree.root.remove_child(music)
+		music.queue_free()
+
 
 static func consume() -> Dictionary:
 	var result := pending.duplicate()

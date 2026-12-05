@@ -44,6 +44,22 @@ var round_left := 0.0
 var round_duration := 300
 var personal_stats := {}
 var standings: Array = []
+# Retain identity of participants who leave before results are calculated.
+var participant_profiles := {}
+var local_name := "Player"
+
+func participant_name(id: int) -> String:
+	if id == (multiplayer.get_unique_id() if mode == "client" else 1): return local_name
+	return str(participant_profiles.get(id, {}).get("name", "NPC %d" % -id if id < 0 else "Player %d" % id))
+
+func participant_team(id: int) -> int:
+	if id == (multiplayer.get_unique_id() if mode == "client" else 1): return local_team
+	return int(participant_profiles.get(id, {}).get("team", -1))
+
+func set_participant_profile(id: int, team: int, nickname: String) -> void:
+	var cleaned := Flow.clean_name(nickname)
+	participant_profiles[id] = {"team": team, "name": cleaned if not cleaned.is_empty() else ("NPC %d" % -id if id < 0 else "Player %d" % id)}
+
 
 func start_round(duration: int) -> void:
 	round_duration = clampi(duration, 120, 600)
@@ -68,7 +84,7 @@ func advance_round(delta: float) -> void:
 			if not ids.has(id): ids.append(id)
 		for id in ids:
 			var stats: Vector3i = personal_stats.get(id, Vector3i.ZERO)
-			standings.append([id, stats.x, stats.y, stats.z])
+			standings.append([id, stats.x, stats.y, stats.z, participant_name(id), participant_team(id)])
 		standings.sort_custom(func(a: Array,b: Array):
 			if a[1] != b[1]: return a[1] > b[1]
 			if a[2] != b[2]: return a[2] < b[2]
@@ -89,6 +105,8 @@ func confine_spawn(unit: CharacterBody3D, center: Vector3) -> void:
 
 func _ready() -> void:
 	name = "Arena"
+	var saved_name := Flow.player_name()
+	if not saved_name.is_empty(): local_name = saved_name
 	add_child(discovery)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	build_grid()
@@ -121,6 +139,7 @@ func add_actor(id: int, team: int, is_bot: bool, pos: Vector3) -> Node:
 	unit.action_left = randf_range(0.8, 1.6)
 	add_child(unit)
 	actors[id] = unit
+	set_participant_profile(id, team, "")
 	unit.set_meta("warmup_spawn", pos)
 	return unit
 
@@ -205,6 +224,7 @@ func disconnect_session() -> void:
 	round_phase = "practice"
 	round_left = 0
 	standings.clear()
+	participant_profiles.clear()
 	status = "Offline"
 	local_team = 0
 	player.health = 100
@@ -234,7 +254,7 @@ func _failed() -> void:
 
 func _connected() -> void:
 	status = "Connected; waiting for arena"
-	arena_ready.rpc_id(1, district.map_id)
+	arena_ready.rpc_id(1, district.map_id, local_name)
 
 func update_host_status() -> void:
 	status = "Hosting UDP %d · %d connected\n%s" % [host_port, multiplayer.get_peers().size(), host_addresses]
@@ -251,7 +271,7 @@ func _peer_disconnected(id: int) -> void:
 		update_host_status()
 
 @rpc("any_peer", "call_remote", "reliable")
-func arena_ready(client_map: String) -> void:
+func arena_ready(client_map: String, nickname := "") -> void:
 	if mode != "host": return
 	var id := multiplayer.get_remote_sender_id()
 	if id <= 1 or actors.has(id): return
@@ -264,6 +284,7 @@ func arena_ready(client_map: String) -> void:
 		if not unit.bot: humans[unit.team] += 1
 	if humans[0] < humans[1]: team = 0
 	add_actor(id, team, false, spawn_position(team, 6 + humans[team]))
+	set_participant_profile(id, team, nickname)
 	accept_player.rpc_id(id, team)
 	for door_id in district.doors:
 		var door: Node = district.doors[door_id]
@@ -611,14 +632,14 @@ func broadcast() -> void:
 		player.avatar.rounds, player.avatar.mags, player.avatar.reload_left, 0.0,
 		player.avatar.reload_duration, player.get_real_velocity(), player.is_on_floor(),
 		player.sprinting, player.avatar.preview_time >= 0.0, player.avatar.visual_pulse_serial,
-		player.equipment.inspecting, player.avatar.reach_serial, player.avatar.reaching,player.avatar.weapon]]
+		player.equipment.inspecting, player.avatar.reach_serial, player.avatar.reaching,player.avatar.weapon,local_name]]
 	for id in actors:
 		var unit: Node = actors[id]
 		states.append([id, unit.team, unit.bot, unit.position, unit.rotation.y, unit.health,
 			unit.rounds, unit.mags, unit.reload_left, unit.flash, unit.reload_duration,
 			unit.get_real_velocity(), unit.is_on_floor(), unit.run,
 			unit.visual_ready or unit.visual_hold > 0.0, unit.pulse_event, unit.inspect_pose,
-			unit.reach_event, unit.avatar.reaching,unit.avatar.weapon])
+			unit.reach_event, unit.avatar.reaching,unit.avatar.weapon,participant_name(id)])
 	if not multiplayer.get_peers().is_empty():
 		# Door pose follows the authority even if a closing leaf is held by
 		# a character. Ordered actor snapshots also correct door interpolation.
@@ -673,6 +694,7 @@ func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array, angle
 		seen[id] = true
 		if not actors.has(id):
 			add_actor(id, state[1], state[2], state[3])
+		if state.size() >= 21: set_participant_profile(id, state[1], str(state[20]))
 		var unit: Node = actors[id]
 		if unit.position.distance_to(state[3]) > 5.0:
 			unit.position = state[3]

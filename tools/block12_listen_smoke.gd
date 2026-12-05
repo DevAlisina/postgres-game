@@ -8,6 +8,7 @@ func _initialize() -> void:
 
 func verify() -> void:
 	if "--host" in OS.get_cmdline_user_args():
+		assert(Flow.save_player_name("Block Host") == OK)
 		assert(Flow.launch(self,"host","block12","",PORT)==OK)
 		await scene_changed
 		var scene: Node = current_scene
@@ -24,6 +25,7 @@ func verify() -> void:
 				remote = arena.actors.values()[0]
 				break
 		assert(is_instance_valid(remote))
+		assert(arena.participant_name(remote.participant_id) == "Block Guest")
 		# The new round warmup confines participants to their spawn area.
 		# Wait for the actual authoritative phase before relocating the test actor.
 		for i in range(900):
@@ -41,9 +43,12 @@ func verify() -> void:
 		for i in range(120): await physics_frame
 		assert(absf(door.rotation.y-door.closed_angle)<0.04)
 		print("PASS: Block 12 authoritative door and two NPCs")
+		arena.advance_round(arena.round_left)
+		assert(arena.round_phase == "results")
 		# Allow client to observe final pose before shutdown.
 		for i in range(90): await physics_frame
 	else:
+		assert(Flow.save_player_name("Block Guest") == OK)
 		assert(change_scene_to_file(Flow.MENU)==OK)
 		await scene_changed
 		var menu: Node = current_scene
@@ -85,5 +90,13 @@ func verify() -> void:
 			if not door.opened and absf(door.rotation.y-door.closed_angle)<0.05 and arena.counts==[1,1]: break
 		assert(not door.opened and absf(door.rotation.y-door.closed_angle)<0.05)
 		assert(arena.counts==[1,1] and arena.actors.size()==3)
-		print("PASS: discovery, manual map redirect, door pose and NPC snapshots")
+		for i in range(90):
+			if arena.round_phase == "results": break
+			await physics_frame
+		assert(arena.round_phase == "results")
+		var host_rows: Array = arena.standings.filter(func(row): return row[0] == 1)
+		var guest_rows: Array = arena.standings.filter(func(row): return row[0] == arena.multiplayer.get_unique_id())
+		assert(host_rows.size() == 1 and host_rows[0][4] == "Block Host" and host_rows[0][5] == 0)
+		assert(guest_rows.size() == 1 and guest_rows[0][4] == "Block Guest" and guest_rows[0][5] == 1)
+		print("PASS: discovery, manual map redirect, door pose and NPC snapshots; named team results")
 	quit()

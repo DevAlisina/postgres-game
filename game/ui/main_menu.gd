@@ -11,8 +11,10 @@ var status: Label
 var view := "main"
 var selected_mode := "offline"
 var selected_map := "sector07"
-var music := AudioStreamPlayer.new()
-var music_fade: Tween
+var music: AudioStreamPlayer
+var name_dialog: AcceptDialog
+var name_input: LineEdit
+var name_error: Label
 var round_duration := 300
 var launching := false
 var preview_model: Node3D
@@ -29,14 +31,52 @@ func _ready() -> void:
 		if view == "join" and is_instance_valid(status):
 			status.text = "Broadcast unavailable. Enter the host IP manually."
 	)
-	music.stream = preload("res://game/audio/menu_theme.mp3")
-	music.volume_db = -60
-	add_child(music)
-	music.finished.connect(func():
-		if view == "main" and not launching: music.play()
-	)
+	start_music.call_deferred()
 	build_layout()
 	show_main()
+	if Flow.player_name().is_empty() and DisplayServer.get_name() != "headless":
+		prompt_name.call_deferred()
+
+func start_music() -> void:
+	music = Flow.start_menu_music(get_tree())
+
+func prompt_name() -> void:
+	if is_instance_valid(name_dialog): return
+	name_dialog = AcceptDialog.new()
+	name_dialog.title = "Choose your player name"
+	name_dialog.theme = theme
+	name_dialog.ok_button_text = "Continue"
+	name_dialog.dialog_hide_on_ok = false
+	name_dialog.exclusive = true
+	name_dialog.close_requested.connect(func(): name_dialog.popup_centered())
+	name_dialog.canceled.connect(func(): name_dialog.popup_centered.call_deferred())
+	var fields := VBoxContainer.new()
+	fields.custom_minimum_size.x = 300
+	var help := Label.new()
+	help.text = "Enter a nickname for matches."
+	fields.add_child(help)
+	name_input = LineEdit.new()
+	name_input.placeholder_text = "Nickname"
+	name_input.max_length = Flow.MAX_NAME_LENGTH
+	fields.add_child(name_input)
+	name_error = Label.new()
+	name_error.modulate = Color("#ffb6a5")
+	fields.add_child(name_error)
+	name_dialog.add_child(fields)
+	add_child(name_dialog)
+	name_dialog.confirmed.connect(confirm_name)
+	name_input.text_submitted.connect(func(_value: String): confirm_name())
+	name_dialog.popup_centered()
+	name_input.grab_focus()
+
+func confirm_name() -> void:
+	if Flow.save_player_name(name_input.text) != OK:
+		name_error.text = "Enter a non-empty nickname."
+		return
+	name_dialog.hide()
+	name_dialog.queue_free()
+	name_dialog = null
+
 
 func build_layout() -> void:
 	var background := ColorRect.new()
@@ -134,17 +174,6 @@ func add_light(parent: Node3D, at: Vector3, color: Color, energy: float, reach: 
 func reset_view(next: String) -> void:
 	discovery.stop()
 	view = next
-	if music_fade: music_fade.kill()
-	if view == "main" and not launching and DisplayServer.get_name() != "headless":
-		if not music.playing:
-			music.volume_db = -60
-			music.play()
-		music_fade = create_tween()
-		music_fade.tween_property(music, "volume_db", -13.0, 1.5)
-	elif music.playing:
-		music_fade = create_tween()
-		music_fade.tween_property(music, "volume_db", -60.0, 0.35)
-		music_fade.tween_callback(music.stop)
 	for child in content.get_children():
 		content.remove_child(child)
 		child.queue_free()
@@ -276,6 +305,9 @@ func join_manual() -> void:
 
 func start(mode: String, map: String, address := "", port := Flow.DEFAULT_PORT) -> void:
 	if launching: return
+	if Flow.player_name().is_empty() and DisplayServer.get_name() != "headless":
+		prompt_name()
+		return
 	launching = true
 	discovery.stop()
 	var err := Flow.launch(get_tree(), mode, map, address, port, round_duration)

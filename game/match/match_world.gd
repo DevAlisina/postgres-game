@@ -37,6 +37,8 @@ func _ready() -> void:
 	name = "MatchWorld"
 	get_tree().quit_on_go_back = false
 	var launch := Flow.consume()
+	if launch.get("mode") != "settings":
+		Flow.stop_menu_music(get_tree())
 	prepare_map()
 	player.position = map_spawn
 	Settings.new().apply(self)
@@ -80,7 +82,7 @@ func _ready() -> void:
 		"settings":
 			pause_menu.show_front_settings()
 
-	if DisplayServer.get_name() != "headless":
+	if DisplayServer.get_name() != "headless" and launch.get("mode") != "settings":
 		var ambience := AudioStreamPlayer.new()
 		ambience.stream = preload("res://game/audio/hum.wav")
 		ambience.volume_db = -25
