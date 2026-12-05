@@ -361,10 +361,15 @@ func run_tank_benchmark() -> void:
 	var hidden: Array[Node3D] = []
 	var results := []
 	RenderingServer.viewport_set_measure_render_time(rid,true)
-	for stage in ["baseline","without foliage","without vehicle models","standard environment lighting","without glow","75% resolution"]:
+	var stages := ["baseline","without foliage","without vehicle models","standard environment lighting","without glow","75% resolution"]
+	var original_bake: bool = district.landscape.baked_field_enabled
+	var optimized: bool = district.landscape.optimized
+	if optimized and original_bake: stages.insert(1,"without baked light field")
+	for stage in stages:
 		if benchmark.cancel_requested: break
 		benchmark_status.text = "Dust Basin: "+stage
-		if stage=="without foliage":
+		if stage=="without baked light field": district.landscape.set_baked_field_enabled(false)
+		elif stage=="without foliage":
 			for n in district.landscape.foliage:
 				if n.visible: n.hide(); hidden.append(n)
 		elif stage=="without vehicle models":
@@ -395,13 +400,17 @@ func run_tank_benchmark() -> void:
 		for n in hidden: n.show()
 		hidden.clear()
 		if stage=="standard environment lighting": district.landscape.apply_quality(settings.values)
+		district.landscape.set_baked_field_enabled(original_bake)
 		vp.scaling_3d_scale=original_scale
 		district.atmosphere.env.glow_enabled=original_glow
 	RenderingServer.viewport_set_measure_render_time(rid,false)
 	benchmark.active=false
 	benchmark_panel.hide()
 	panel.show()
-	var report := BenchmarkExport.save({"settings":settings.values,"results":results,
+	var report := BenchmarkExport.save({"map":"dust_basin","profile":settings.current_profile(),
+		"device":OS.get_model_name(),"renderer":RenderingServer.get_current_rendering_method(),
+		"gpu":RenderingServer.get_video_adapter_name(),"resolution":str(vp.get_visible_rect().size),
+		"baked_field":original_bake and optimized,"settings":settings.values.duplicate(),"results":results,
 		"cancelled":benchmark.cancel_requested}, "dust-basin-benchmark")
 	var lines := PackedStringArray()
 	for result in results: lines.append("%s: %.1f FPS / %.1f GPU ms / %.0f draws" % [result.stage,result.fps,result.gpu_ms,result.draw_calls])

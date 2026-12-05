@@ -19,22 +19,23 @@ func _ready() -> void:
 	env.sky = sky
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#8eabc9")
+	env.ambient_light_color = Color("#b7c8d5")
 	env.ambient_light_energy = .55
 	env.fog_enabled = true
 	env.fog_sky_affect = 0.0
-	env.fog_light_color = Color("#b1a0a6")
+	env.fog_light_color = Color("#a9b8bd")
 	env.fog_density = .0012
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.12
-	env.adjustment_saturation = 1.05
+	env.adjustment_contrast = 1.04
+	env.adjustment_saturation = 1.12
 	var atmosphere := WorldEnvironment.new()
 	atmosphere.environment = env
 	add_child(atmosphere)
 	sun.rotation_degrees = Vector3(-22,-52,0)
-	sun.light_color = Color("#ffc58b")
-	sun.light_energy = 1.5
+	sun.light_color = Color("#ffdbad")
+	sun.light_energy = 1.35
+	sun.light_angular_distance = 2.5
 	sun.shadow_enabled = false
 	sun.directional_shadow_max_distance = 32
 	add_child(sun)

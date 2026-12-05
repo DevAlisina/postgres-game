@@ -2,6 +2,7 @@ extends Node3D
 ## CPU source placement data remains intact. Group into smaller world cells,
 ## then restore buffers and LODs once, not per frame.
 const Surface = preload("res://game/tank/dust_surface.gdshader")
+const BakedLighting = preload("res://game/tank/assets/dust_lighting.png")
 const CELL := 60.0
 var render_nodes: Array[GeometryInstance3D] = []
 var fast_materials := {}
@@ -13,6 +14,7 @@ var occluders: Node3D
 var lod_factor := 1.5
 var optimized := true
 var safe_cull := true
+var baked_field_enabled := true
 var generated_lod_surfaces := 0
 
 func mesh_with_lods(source: Mesh) -> ArrayMesh:
@@ -170,13 +172,18 @@ func fast_material(original: StandardMaterial3D, cull: bool) -> ShaderMaterial:
 		var code := Surface.code
 		if cull: code = code.replace("cull_disabled","cull_back")
 		if original.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
-			code = code.replace("ALBEDO = tex.rgb", "if (tex.a < 0.48) { discard; }\n\tALBEDO = tex.rgb")
+			code = code.replace("vec3 base = tex.rgb", "if (tex.a < 0.48) { discard; }\n\tvec3 base = tex.rgb")
 		shader.code = code
 		shaders[key] = shader
 	var mat := ShaderMaterial.new()
 	mat.shader = shaders[key]
 	if original.albedo_texture: mat.set_shader_parameter("albedo_texture",original.albedo_texture)
 	mat.set_shader_parameter("base_color",original.albedo_color)
+	mat.set_shader_parameter("baked_lighting", BakedLighting)
+	mat.set_shader_parameter("bake_enabled",baked_field_enabled)
+	mat.set_shader_parameter("foliage", original.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR)
+	mat.set_shader_parameter("roughness", original.roughness)
+	mat.set_shader_parameter("metalness", original.metallic)
 	mat.set_shader_parameter("uv_scale",Vector2(original.uv1_scale.x,original.uv1_scale.y))
 	mat.set_shader_parameter("vertex_color",original.vertex_color_use_as_albedo)
 	cache[original] = mat
@@ -200,9 +207,16 @@ func apply_quality(values: Dictionary, force_standard := false) -> void:
 		if optimized and original.transparency in [BaseMaterial3D.TRANSPARENCY_DISABLED,BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR]:
 			mat = fast_material(original,cull)
 			mat.set_shader_parameter("ambient_energy",values.ambient)
+			mat.set_shader_parameter("normal_detail",values.normal_detail)
+			mat.set_shader_parameter("spill_strength",values.emissive_spill)
 		n.material_override = mat
 		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if values.shadows>0 and n.name != &"land_00" and (n is MeshInstance3D or values.shadows==2) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		n.lod_bias = 1.0
+
+func set_baked_field_enabled(enabled: bool) -> void:
+	baked_field_enabled = enabled
+	for mat in fast_materials.values() + culled_materials.values():
+		mat.set_shader_parameter("bake_enabled",enabled)
 
 func update_detail(center: Vector3) -> void:
 	for node in foliage:

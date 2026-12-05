@@ -21,6 +21,36 @@ func verify() -> void:
 	assert(w.atmosphere.env.fog_density < debug.settings.values.fog_density)
 	debug.settings.select_profile("medium")
 	debug.settings.apply(w)
+	# Production bake is a linear data atlas (not a color-corrected albedo).
+	var lighting: Texture2D = w.landscape.BakedLighting
+	var baked: Image = lighting.get_image()
+	assert(baked.get_width()==2064 and baked.get_height()==1032)
+	assert(baked.get_format()==Image.FORMAT_RGBA8)
+	var dark := 0
+	var soft := 0
+	var bright := 0
+	var ao := 0
+	var spill := 0
+	var different_height := 0
+	for y in range(2,514,4):
+		for x in range(2,514,4):
+			var c := baked.get_pixel(x,y)
+			if c.r<.15: dark+=1
+			elif c.r>.95: bright+=1
+			else: soft+=1
+			if c.g<.75: ao+=1
+			if absf(c.a-.5)>.02: spill+=1
+			if absf(c.r-baked.get_pixel(x+516,y).r)>.15: different_height+=1
+	assert(dark>30 and bright>100 and soft>100 and ao>30 and spill>10 and different_height>30)
+	assert(w.landscape.optimized and w.landscape.fast_materials.size()>0)
+	for material in w.landscape.fast_materials.values()+w.landscape.culled_materials.values():
+		assert(material.get_shader_parameter("baked_lighting")==lighting)
+		assert(material.get_shader_parameter("bake_enabled")==true)
+	w.landscape.set_baked_field_enabled(false)
+	for material in w.landscape.fast_materials.values()+w.landscape.culled_materials.values():
+		assert(material.get_shader_parameter("bake_enabled")==false)
+	w.landscape.set_baked_field_enabled(true)
+	print("PASS: baked direct/soft shadows, sky visibility, colored spill, height layers and benchmark toggle")
 	debug.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	assert(pause_menu.opened and w.paused_local)
 	pause_menu.open_settings()
