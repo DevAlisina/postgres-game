@@ -3,6 +3,7 @@ extends Control
 var player: CharacterBody3D
 var reload_mix := 0.0
 var death_tint: ColorRect
+const ICONS = preload("res://game/ui/equipment_icons.png")
 
 func _process(delta: float) -> void:
 	if is_instance_valid(player):
@@ -25,8 +26,12 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO,screen),Color(.30,.35,.38,player.smoke_cover*.86))
 	for i in range(1):
 		var rect := begin_control("loadout", screen)
-		draw_rect(rect,Color("#152631dd"))
-		draw_string(ThemeDB.fallback_font,rect.position+Vector2(0,24),"Loadout",HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,14)
+		var c := rect.get_center()
+		draw_action_circle(c,rect.size.x*.5)
+		draw_rect(Rect2(c+Vector2(-13,-12),Vector2(26,30)),Color.WHITE,false,2.5)
+		draw_rect(Rect2(c+Vector2(-8,4),Vector2(16,10)),Color.WHITE,false,2)
+		draw_polyline(PackedVector2Array([c+Vector2(-5,-12),c+Vector2(-5,-18),c+Vector2(5,-18),c+Vector2(5,-12)]),Color.WHITE,2,true)
+		draw_line(c+Vector2(-13,-4),c+Vector2(13,-4),Color.WHITE,2,true)
 		end_control()
 	if player.catalog_open and not player.menu_open:
 		draw_catalog(screen)
@@ -43,34 +48,39 @@ func _draw() -> void:
 		if player.health <= 0 and not player.editing_controls:
 			draw_string(ThemeDB.fallback_font, center + Vector2(-90,-45), "Rejoining arena…", HORIZONTAL_ALIGNMENT_CENTER, 180, 21, Color.WHITE)
 	var slot := begin_control("weapon", screen)
-	draw_rect(slot, Color("#13202bed"))
-	draw_rect(Rect2(slot.position, Vector2(3, slot.size.y)), Color("#75d6cf"))
 	var a = player.avatar
-	draw_string(ThemeDB.fallback_font, slot.position + Vector2(12,19), str(a.Gear.ITEMS[a.weapon][0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
-	draw_string(ThemeDB.fallback_font, slot.position + Vector2(100,19), "%d / %d     MAG %d / %d" % [a.rounds,a.CAPACITY,a.mags,a.MAX_MAGS], HORIZONTAL_ALIGNMENT_LEFT,-1,15)
-	var icon := slot.position + Vector2(12,28)
-	var shape := PackedVector2Array()
-	for vertex in [Vector2(0,0),Vector2(29,0),Vector2(31,-2),Vector2(67,-2),Vector2(67,0),Vector2(82,0),Vector2(82,2),Vector2(51,3),Vector2(48,11),Vector2(42,10),Vector2(42,4),Vector2(31,4),Vector2(27,10),Vector2(24,9),Vector2(25,4),Vector2(0,7)]:
-		shape.append(icon+vertex)
-	draw_colored_polygon(shape,Color("#a6c8cd"))
+	var slot_font := ThemeDB.fallback_font
+	for i in range(2):
+		var box := Rect2(slot.position+Vector2(i*slot.size.x*.5,0),Vector2(slot.size.x*.5,slot.size.y))
+		var chosen: bool = i == player.active_slot
+		draw_rect(box,Color("#315955ee") if chosen else Color("#13202bea"))
+		draw_rect(box,Color("#a6eee5") if chosen else Color("#889ba7"),false,1.5)
+		var id: int = player.loadout[i]
+		var ammo: Vector2i = player.ammo_for_slot(i)
+		draw_equipment_icon(id,Rect2(box.position+Vector2(16,3),Vector2(box.size.x-32,30)))
+		draw_string(slot_font,box.position+Vector2(0,47),str(a.Gear.ITEMS[id][0]),HORIZONTAL_ALIGNMENT_CENTER,box.size.x,13)
+		draw_string(slot_font,box.position+Vector2(0,64),"%d/%d · MAG %d/%d" % [ammo.x,a.Gear.ITEMS[id][1],ammo.y,a.MAX_MAGS],HORIZONTAL_ALIGNMENT_CENTER,box.size.x,12)
 	end_control()
-	if is_instance_valid(player.arena):
-		draw_throw_slot()
-	var jump := begin_control("jump", screen).get_center()
-	draw_circle(jump, player.ACTION_RADIUS, Color("#13202bd9"))
-	draw_arc(jump,player.ACTION_RADIUS,0,TAU,48,Color("#b4c5ce"),2,true)
-	draw_polyline(PackedVector2Array([jump+Vector2(-10,3),jump+Vector2(0,-8),jump+Vector2(10,3)]),Color.WHITE,2,true)
+	if is_instance_valid(player.arena): draw_throw_slot()
+	var jump_box := begin_control("jump", screen)
+	var jump := jump_box.get_center()
+	draw_action_circle(jump,jump_box.size.x*.5)
+	draw_circle(jump+Vector2(1,-14),4,Color.WHITE)
+	for limb in [[Vector2(1,-8),Vector2(-2,4),Vector2(-12,8),Vector2(-8,17)], [Vector2(-2,4),Vector2(11,8),Vector2(7,17)], [Vector2(1,-6),Vector2(-10,-8),Vector2(-15,-15)], [Vector2(1,-6),Vector2(12,-10),Vector2(15,-17)]]:
+		var line := PackedVector2Array()
+		for point in limb: line.append(jump+point)
+		draw_polyline(line,Color.WHITE,3,true)
 	end_control()
-	var fire_center := begin_control("fire", screen).get_center()
-	var fire_color := Color("#75d6cf") if player.avatar.preview_time >= 0.0 else Color("#b4c5ce")
-	if active or player.avatar.reaching:
-		fire_color.a = 0.35
-	draw_circle(fire_center, player.ACTION_RADIUS, Color(0.04, 0.08, 0.1, 0.82), true, -1, true)
-	draw_arc(fire_center, player.ACTION_RADIUS, 0, TAU, 48, fire_color, 2, true)
-	draw_arc(fire_center, 9, 0, TAU, 32, fire_color, 2, true)
-	for axis in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-		draw_line(fire_center + axis * 6, fire_center + axis * 14, fire_color, 2, true)
-
+	var fire_box := begin_control("fire", screen)
+	var fire_center := fire_box.get_center()
+	var fire_color := Color("#a6eee5") if player.avatar.preview_time >= 0.0 else Color.WHITE
+	if active or player.avatar.reaching: fire_color.a = .35
+	draw_action_circle(fire_center,fire_box.size.x*.5)
+	var guard := PackedVector2Array()
+	for point in [Vector2(-23,-15),Vector2(23,-15),Vector2(18,-15),Vector2(18,0),Vector2(14,10),Vector2(5,16),Vector2(-17,16),Vector2(-23,10)]:
+		guard.append(fire_center+point)
+	draw_polyline(guard,fire_color,4,true)
+	draw_polyline(PackedVector2Array([fire_center+Vector2(-4,-14),fire_center+Vector2(-9,-5),fire_center+Vector2(-8,3),fire_center+Vector2(-3,8)]),fire_color,5,true)
 	end_control()
 	if reload_mix > 0.0:
 		var progress := clampf(1.0 - a.reload_left / maxf(a.reload_duration, 0.001), 0.0, 1.0)
@@ -172,6 +182,10 @@ func draw_catalog(screen: Vector2) -> void:
 	var close: Rect2 = player.catalog_box(0, 0)
 	draw_rect(close, Color("#263747"))
 	draw_string(font, close.position + Vector2(0, 21), "Close", HORIZONTAL_ALIGNMENT_CENTER, close.size.x, 14)
+	for i in range(2):
+		var tab: Rect2 = player.catalog_box(3,i)
+		draw_rect(tab,Color("#315955") if i == player.catalog_slot else Color("#223444"))
+		draw_string(font,tab.position+Vector2(0,21),"Slot %d · %s" % [i+1, player.avatar.Gear.ITEMS[player.loadout[i]][0]],HORIZONTAL_ALIGNMENT_CENTER,tab.size.x,14)
 	for i in range(3):
 		var tab: Rect2 = player.catalog_box(1, i)
 		draw_rect(tab, Color("#315955") if i == player.catalog_group else Color("#223444"))
@@ -181,29 +195,33 @@ func draw_catalog(screen: Vector2) -> void:
 		var item: Array = player.avatar.Gear.ITEMS[id]
 		var row: Rect2 = player.catalog_box(2, i)
 		draw_rect(row, Color("#315955") if player.avatar.weapon == id else Color("#1d2d3b"))
-		draw_string(font, row.position + Vector2(12, row.size.y * 0.5 + 5), item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
+		draw_equipment_icon(id,Rect2(row.position+Vector2(4,2),Vector2(70,row.size.y-4)))
+		draw_string(font, row.position + Vector2(80, row.size.y * 0.5 + 5), item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
 		var stats := "%d rounds  ·  %.1f/s  ·  %.1fs reload" % [item[1], 1.0 / item[2], item[4]]
-		draw_string(font, row.position + Vector2(105, row.size.y * 0.5 + 5), stats, HORIZONTAL_ALIGNMENT_RIGHT, row.size.x - 116, 13, Color("#c1d5de"))
+		draw_string(font, row.position + Vector2(184, row.size.y * 0.5 + 5), stats, HORIZONTAL_ALIGNMENT_RIGHT, row.size.x - 194, 13, Color("#c1d5de"))
+
+func draw_action_circle(center: Vector2, radius: float) -> void:
+	draw_circle(center,radius,Color(1,1,1,.12),true,-1,true)
+	draw_arc(center,radius,0,TAU,48,Color(1,1,1,.65),1.8,true)
+
+func draw_equipment_icon(id: int, rect: Rect2) -> void:
+	var source := Rect2(Vector2((id%3)*160,floori(id/3.0)*72),Vector2(160,72))
+	# Fit the atlas cell without stretching the model's proportions.
+	var size := Vector2(160,72)*minf(rect.size.x/160,rect.size.y/72)
+	draw_texture_rect_region(ICONS,Rect2(rect.get_center()-size*.5,size),source)
 
 func draw_throw_slot() -> void:
-	var font := ThemeDB.fallback_font
 	var base := begin_control("throw",get_viewport_rect().size)
 	for row in range(3 if player.throw_menu and not player.editing_controls else 1):
 		var id: int = (player.throwable + row)%3
-		var box := Rect2(base.position + Vector2(0,row*49*float(player.throw_direction())),base.size)
-		draw_rect(box, Color("#315955") if row == 0 and player.throw_aim else Color("#152631"))
-		draw_string(font, box.position + Vector2(7,26), "%s ×%d" % [["Frag","Smoke","Flash"][id],player.throw_stock[id]],HORIZONTAL_ALIGNMENT_LEFT,-1,13)
-	draw_string(font, base.position + Vector2(83,26), "^",HORIZONTAL_ALIGNMENT_LEFT,-1,17)
+		var box := Rect2(base.position + Vector2(0,row*72*float(player.throw_direction())),base.size)
+		draw_action_circle(box.get_center(),box.size.x*.5)
+		if row == 0 and player.throw_aim: draw_arc(box.get_center(),box.size.x*.5,0,TAU,48,Color("#a6eee5"),3,true)
+		draw_equipment_icon(15+id,Rect2(box.position+Vector2(-5,3),Vector2(74,51)))
+	var chevron := base.position + Vector2(base.size.x-6.5,-5.2)+Vector2(13,13)
+	draw_circle(chevron,13,Color("#253747"))
+	draw_polyline(PackedVector2Array([chevron+Vector2(-5,2),chevron+Vector2(0,-3),chevron+Vector2(5,2)]),Color.WHITE,2,true)
 	end_control()
-	if not player.throw_aim or player.editing_controls: return
-	var view: Camera3D = player.camera
-	for at in player.throw_path:
-		if not view.is_position_behind(at):
-			draw_circle(view.unproject_position(at),2.7,Color("#a6eee5"))
-	if not player.throw_path.is_empty():
-		var landing: Vector3 = player.throw_path[-1]
-		if not view.is_position_behind(landing):
-			draw_arc(view.unproject_position(landing),9,0,TAU,24,Color("#a6eee5"),2,true)
 
 func draw_round(screen: Vector2) -> void:
 	var a = player.arena

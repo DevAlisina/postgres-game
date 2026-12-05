@@ -51,7 +51,23 @@ func verify() -> void:
 	scene.player.avatar.reach_for(door.handle)
 	for i in range(30): await physics_frame
 	assert(door.opened and absf(door.rotation.y-door.target_angle)<0.2)
-	print("PASS: physical ramps up/down, hinged collision and existing reach animation")
+	# Auto-open is a one-way action per proximity entry.
+	var id: String = str(door.get_meta("door_id"))
+	door.apply_state(false,door.closed_angle,true)
+	scene.player.position = door.position + Basis(Vector3.UP,door.closed_angle)*Vector3(door.width*.5,0,.8)
+	scene.player.auto_open_doors = true
+	scene.player.update_auto_doors()
+	assert(door.opened)
+	assert(not arena.open_door_for(id,scene.player),"Already open must never toggle shut")
+	assert(arena.toggle_door(id,scene.player))
+	scene.player.update_auto_doors()
+	assert(not door.opened,"Manual close must stay closed until leaving range")
+	scene.player.position += Vector3(0,8,0)
+	scene.player.update_auto_doors()
+	scene.player.position -= Vector3(0,8,0)
+	scene.player.update_auto_doors()
+	assert(door.opened)
+	print("PASS: physical ramps up/down, hinged collision, existing reach animation and one-way auto door")
 	quit()
 
 func walk_path(arena: Node, unit: Node, goal: Vector3) -> void:

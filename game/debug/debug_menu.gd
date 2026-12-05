@@ -140,6 +140,7 @@ func build_menu() -> void:
 	scroll.add_child(column)
 	build_match_controls()
 	section("USER INTERFACE")
+	toggle("auto_open_doors","Auto-open nearby doors")
 	var layout_button := Button.new()
 	layout_button.text = "Customize touch controls"
 	layout_button.pressed.connect(open_control_editor)

@@ -239,6 +239,7 @@ func disconnect_session() -> void:
 	requested_team = -1
 	local_spawn = district.map_spawn
 	player.health = 100
+	player.set_meta("ammo_stash",{})
 	player.throw_stock = [2, 2, 2]
 	player.blind = 0
 	player.smoke_cover = 0
@@ -341,6 +342,31 @@ func request_door(id: String) -> void:
 	if toggle_door(id, unit):
 		unit.reach_event += 1
 
+func door_in_range(door: Node3D, user: Node3D, radius: float) -> bool:
+	var offset := Basis(Vector3.UP,door.closed_angle).inverse()*(user.global_position-door.global_position)
+	return absf(offset.y) < .65 and absf(offset.z) <= radius and offset.x >= -.3 and offset.x <= door.width+.3
+
+func open_door(door: Node3D) -> void:
+	if player.health <= 0 or door.opened: return
+	var id := str(door.get_meta("door_id",""))
+	if mode == "client":
+		if client_ready: request_open_door.rpc_id(1,id)
+	elif not id.is_empty():
+		open_door_for(id,player)
+
+@rpc("any_peer", "call_remote", "reliable")
+func request_open_door(id: String) -> void:
+	if mode != "host": return
+	var unit = actors.get(multiplayer.get_remote_sender_id())
+	if is_instance_valid(unit) and not unit.bot and unit.health > 0:
+		if open_door_for(id,unit): unit.reach_event += 1
+
+func open_door_for(id: String, unit: Node3D) -> bool:
+	if not district.doors.has(id) or round_phase == "results": return false
+	var door: Node = district.doors[id]
+	if door.opened or not door_in_range(door,unit,1.5): return false
+	return toggle_door(id,unit)
+
 func toggle_door(id: String, user: Node3D) -> bool:
 	if not district.doors.has(id): return false
 	var door: Node = district.doors[id]
@@ -413,6 +439,7 @@ func _physics_process(delta: float) -> void:
 				unit.position = spawn_position(unit.team, absi(unit.participant_id) % 10)
 				unit.velocity = Vector3.ZERO
 				unit.health = 100
+				unit.set_meta("ammo_stash",{})
 				unit.blind = 0
 				unit.rounds = unit.avatar.CAPACITY
 				unit.mags = 4
@@ -442,6 +469,7 @@ func _physics_process(delta: float) -> void:
 		local_respawn -= delta
 		if local_respawn <= 0:
 			player.health = 100
+			player.set_meta("ammo_stash",{})
 			player.blind = 0
 			player.collision_layer = 4
 			player.position = local_spawn
@@ -569,7 +597,7 @@ func remote_step(unit: Node, delta: float) -> void:
 	unit.jump = false
 	unit.action_left = maxf(0, unit.action_left - delta)
 	advance_reload(unit, delta)
-	if unit.reload_left <= 0 and unit.mags > 0 and not unit.inspect_pose and (unit.rounds == 0 or (unit.reload and unit.rounds < unit.avatar.CAPACITY)):
+	if unit.reload_left <= 0 and unit.mags > 0 and not unit.inspect_pose and unit.reload and unit.rounds < unit.avatar.CAPACITY:
 		start_unit_reload(unit)
 	unit.reload = false
 	unit.visual_ready = unit.action and unit.reload_left <= 0 and not unit.inspect_pose
@@ -653,6 +681,7 @@ func broadcast() -> void:
 			unit.get_real_velocity(), unit.is_on_floor(), unit.run,
 			unit.visual_ready or unit.visual_hold > 0.0, unit.pulse_event, unit.inspect_pose,
 			unit.reach_event, unit.avatar.reaching,unit.avatar.weapon,participant_name(id)])
+		if not unit.bot: states[-1].append(loadout_state(unit))
 	if not multiplayer.get_peers().is_empty():
 		# Door pose follows the authority even if a closing leaf is held by
 		# a character. Ordered actor snapshots also correct door interpolation.
@@ -680,6 +709,8 @@ func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array, angle
 		var id: int = state[0]
 		if id == multiplayer.get_unique_id():
 			if state.size() >= 20:
+				if player.avatar.weapon != state[19]:
+					player.avatar.reset_equipment_motion()
 				player.avatar.weapon = state[19]
 				player.equipment.select(state[19])
 			if player.health > state[5]: player.take_damage(player.health - state[5])
@@ -698,6 +729,11 @@ func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array, angle
 			has_local_snapshot = true
 			player.avatar.rounds = state[6]
 			player.avatar.mags = state[7]
+			if state.size() >= 22:
+				var inventory: PackedInt32Array = state[21]
+				player.loadout = [inventory[0],inventory[1]]
+				player.active_slot = inventory[2]
+				player.slot_ammo[1-player.active_slot] = Vector2i(inventory[3],inventory[4])
 			if state[8] > 0:
 				player.avatar.reload_duration = maxf(float(state[10]), 0.001)
 				player.avatar.reload_left = state[8]
@@ -740,23 +776,59 @@ const THROW_MODELS := [preload("res://game/equipment/studio/Frag.glb"), preload(
 var projectiles: Array[Dictionary] = []
 var clouds: Array[Dictionary] = []
 
+func loadout_state(unit: Node) -> PackedInt32Array:
+	var stash: Dictionary = unit.get_meta("ammo_stash",{})
+	var id: int = unit.loadout[1-unit.active_slot]
+	var amount: Vector2i = stash.get(id,Vector2i(Gear.ITEMS[id][1],4))
+	return PackedInt32Array([unit.loadout[0],unit.loadout[1],unit.active_slot,amount.x,amount.y])
+
 func choose_weapon(id: int) -> void:
+	configure_slot(player.active_slot,id)
+
+func configure_slot(slot: int, id: int) -> void:
 	if mode == "client":
-		if client_ready: select_remote.rpc_id(1,id)
-	else: equip(player,id)
+		if client_ready: select_remote.rpc_id(1,slot,id)
+	else: assign_slot(player,slot,id)
 
 @rpc("any_peer","reliable")
-func select_remote(id: int) -> void:
+func select_remote(slot: int, id: int) -> void:
 	var unit = actors.get(multiplayer.get_remote_sender_id())
-	if mode == "host" and unit: equip(unit,id)
+	if mode == "host" and is_instance_valid(unit) and not unit.bot: assign_slot(unit,slot,id)
 
-func equip(unit: Node, id: int) -> void:
-	if id < 0 or id >= Gear.ITEMS.size() or unit.health <= 0: return
+func assign_slot(unit: Node, slot: int, id: int) -> bool:
+	if slot not in [0,1] or id < 0 or id >= Gear.ITEMS.size() or unit.health <= 0 or round_phase == "results": return false
+	var chosen: Array = unit.loadout.duplicate()
+	if chosen[1-slot] == id: chosen[1-slot] = chosen[slot]
+	chosen[slot] = id
+	if chosen[unit.active_slot] != unit.avatar.weapon and not equip(unit,chosen[unit.active_slot]): return false
+	unit.loadout = chosen
+	return true
+
+func activate_slot(slot: int) -> void:
+	if mode == "client":
+		if client_ready: activate_remote.rpc_id(1,slot)
+	else: switch_slot(player,slot)
+
+@rpc("any_peer","reliable")
+func activate_remote(slot: int) -> void:
+	var unit = actors.get(multiplayer.get_remote_sender_id())
+	if mode == "host" and is_instance_valid(unit) and not unit.bot: switch_slot(unit,slot)
+
+func switch_slot(unit: Node, slot: int) -> bool:
+	if slot not in [0,1] or unit.health <= 0 or round_phase == "results": return false
+	if slot == unit.active_slot: return true
+	if not equip(unit,unit.loadout[slot]): return false
+	unit.active_slot = slot
+	return true
+
+func equip(unit: Node, id: int) -> bool:
+	if id < 0 or id >= Gear.ITEMS.size() or unit.health <= 0: return false
+	if unit.avatar.weapon == id: return true
 	var now := Time.get_ticks_msec()
-	if now < int(switch_after.get(unit,0)): return
-	switch_after[unit] = now+250
+	if now < int(switch_after.get(unit,0)): return false
 	var ammo = unit.avatar if unit == player else unit
-	if ammo.reload_left > 0: return
+	if ammo.reload_left > 0: return false
+	switch_after[unit] = now+250
 	var stash: Dictionary = unit.get_meta("ammo_stash",{})
 	stash[unit.avatar.weapon] = Vector2i(ammo.rounds,ammo.mags)
 	unit.set_meta("ammo_stash",stash)
@@ -765,6 +837,13 @@ func equip(unit: Node, id: int) -> void:
 	var saved: Vector2i = stash.get(id,Vector2i(unit.avatar.CAPACITY,4))
 	ammo.rounds = saved.x
 	ammo.mags = saved.y
+	if unit == player:
+		player.reset_controls()
+		player.avatar.reset_equipment_motion()
+	else:
+		unit.action = false
+		unit.reload = false
+	return true
 
 func throw_item(kind: int) -> void:
 	if mode == "client":

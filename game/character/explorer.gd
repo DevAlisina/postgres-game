@@ -163,8 +163,6 @@ func trigger_shot() -> void:
 	visual_pulse_serial += 1
 	visual_pulse()
 	preview_pulse.emit()
-	if rounds == 0:
-		start_reload()
 
 # Shared cosmetic response, with no gameplay or physics query.
 func visual_pulse() -> void:

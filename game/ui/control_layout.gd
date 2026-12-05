@@ -2,7 +2,7 @@ extends RefCounted
 ## Local-only HUD coordinates; centers are normalized to the visible viewport.
 const PATH := "user://control_layout.cfg"
 const KEYS := ["move", "fire", "jump", "loadout", "weapon", "throw", "door"]
-const LABELS := ["Move", "Fire", "Jump", "Loadout", "Reload", "Throwables", "Use door"]
+const LABELS := ["Move", "Fire", "Jump", "Loadout", "Equipment slots", "Throwables", "Use door"]
 var values := {}
 
 func load_saved() -> void:
@@ -26,12 +26,12 @@ func save() -> Error:
 func base_rect(key: String, screen: Vector2) -> Rect2:
 	match key:
 		"move": return Rect2(screen * Vector2(.18,.72) - Vector2(86,86), Vector2(172,172))
-		"fire": return Rect2(Vector2(screen.x-96,screen.y*.56-40),Vector2(80,80))
-		"jump": return Rect2(Vector2(screen.x-96,screen.y*.56+56),Vector2(80,80))
-		"loadout": return Rect2(Vector2(12,screen.y*.28),Vector2(84,38))
-		"weapon": return Rect2(Vector2(screen.x*.5-114,screen.y-58),Vector2(228,48))
-		"throw": return Rect2(Vector2(screen.x*.5+119,screen.y-58),Vector2(104,48))
-		"door": return Rect2(Vector2(screen.x-255,screen.y-112),Vector2(145,56))
+		"fire": return Rect2(screen*Vector2(.82,.72)-Vector2(40,40),Vector2(80,80))
+		"jump": return Rect2(Vector2(screen.x*.79-30,screen.y-72),Vector2(60,60))
+		"loadout": return Rect2(Vector2(12,screen.y-76),Vector2(64,64))
+		"weapon": return Rect2(Vector2(screen.x*.5-156,screen.y-88),Vector2(312,78))
+		"throw": return Rect2(Vector2(screen.x*.5+166,screen.y-76),Vector2(64,64))
+		"door": return Rect2(Vector2(screen.x*.70-72.5,screen.y*.5-28),Vector2(145,56))
 	return Rect2()
 
 func rect(key: String, screen: Vector2) -> Rect2:

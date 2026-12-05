@@ -80,6 +80,25 @@ func verify() -> void:
 	assert(player.STICK_RADIUS == 86.0)
 	arena.set_counts(0,0)
 	assert(arena.actors.is_empty())
+	assert(arena.assign_slot(player,1,11))
+	assert(player.loadout == [0,11] and player.active_slot == 0)
+	player.avatar.rounds = 0
+	assert(arena.switch_slot(player,1) and player.avatar.weapon == 11)
+	arena.switch_after.clear()
+	player.press_weapon_slot(0)
+	assert(player.active_slot == 0 and player.avatar.rounds == 0 and player.avatar.reload_left == 0)
+	player.press_weapon_slot(0)
+	assert(player.avatar.reload_left > 0)
+	player.avatar.reload_left = 0
+	player.avatar.rounds = player.avatar.CAPACITY
+	assert(player.weapon_slot(0).end.x == player.weapon_slot(1).position.x)
+	player.set_throw_aim(true)
+	for i in range(8): await physics_frame
+	assert(is_instance_valid(player.preview_visual) and player.preview_visual.visible)
+	assert(not player.throw_path.is_empty() and player.preview_visual.endpoint.visible)
+	assert(player.preview_visual.endpoint.position.is_equal_approx(player.throw_path[-1]+Vector3.UP*.035))
+	player.set_throw_aim(false)
+	assert(not player.preview_visual.visible)
 	arena.set_counts(2,3)
 	assert(arena.actors.size() == 5)
 	arena.damage(scene.player, 20, 1)
@@ -109,5 +128,5 @@ func verify() -> void:
 	assert(scene.player.health > 0)
 	await process_frame
 	assert(not hud.death_tint.visible)
-	print("PASS: team counts, pathfinding, movement, controls, damage pulse, local death tint, respawn")
+	print("PASS: team counts, pathfinding, movement, controls, two slots and manual reload, damage pulse, local death tint, respawn")
 	quit()

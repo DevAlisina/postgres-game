@@ -28,6 +28,7 @@ func verify() -> void:
 		var start: Vector3 = remote.position
 		for i in range(160): await physics_frame
 		assert(remote.position.distance_to(start) > 0.6, "Host must simulate remote input")
+		assert(remote.loadout == [0,11] and remote.active_slot == 0 and remote.avatar.weapon == 0)
 		arena.set_counts(1,2)
 		remote.rounds = 0
 		arena.start_unit_reload(remote)
@@ -68,6 +69,22 @@ func verify() -> void:
 			if arena.client_ready and arena.has_local_snapshot and not pause_menu.connecting: break
 		assert(arena.client_ready and arena.has_local_snapshot and not pause_menu.connecting)
 		assert(not scene.player.menu_open)
+		arena.configure_slot(1,11)
+		for i in range(60):
+			if scene.player.loadout == [0,11]: break
+			await physics_frame
+		assert(scene.player.loadout == [0,11])
+		arena.activate_slot(1)
+		for i in range(60):
+			if scene.player.active_slot == 1: break
+			await physics_frame
+		assert(scene.player.active_slot == 1 and scene.player.avatar.weapon == 11)
+		for i in range(20): await physics_frame
+		arena.activate_slot(0)
+		for i in range(60):
+			if scene.player.active_slot == 0: break
+			await physics_frame
+		assert(scene.player.avatar.weapon == 0)
 		var start: Vector3 = scene.player.position
 		scene.player.stick_offset = Vector2(0,-40)
 		for i in range(120): await physics_frame

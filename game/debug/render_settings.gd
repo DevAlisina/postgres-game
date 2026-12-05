@@ -3,7 +3,7 @@ extends RefCounted
 
 const PATH := "user://debug_settings.cfg"
 const DEFAULTS := {
-	"overlay": false, "reduced_flash": false, "scale": 1.0, "msaa": 1, "post_aa": 0,
+	"overlay": false, "auto_open_doors": false, "reduced_flash": false, "scale": 1.0, "msaa": 1, "post_aa": 0,
 	"fps": 0, "vsync": true, "shadows": 0, "atlas": 1024,
 	"shadow_distance": 32.0, "glow": true, "glow_intensity": 0.72,
 	"fog": true, "fog_density": 0.017, "ambient": 0.55,
@@ -59,7 +59,7 @@ func load_saved() -> void:
 				if match_previous:
 					values.character_quality = profile.character_quality
 					break
-	for key in ["overlay", "reduced_flash", "vsync", "fog", "glow", "normal_detail", "occlusion", "backface", "character_fast_lighting"]:
+	for key in ["overlay", "auto_open_doors", "reduced_flash", "vsync", "fog", "glow", "normal_detail", "occlusion", "backface", "character_fast_lighting"]:
 		values[key] = bool(values[key])
 	for key in ["scale", "shadow_distance", "glow_intensity", "fog_density", "ambient", "wetness", "emissive_spill", "lod_threshold"]:
 		var limits: Array = {"scale":[0.5,1.0],"shadow_distance":[10.0,65.0],"glow_intensity":[0.0,2.0],"fog_density":[0.0,0.06],"ambient":[0.0,1.5],"wetness":[0.0,1.0],"emissive_spill":[0.0,2.0],"lod_threshold":[0.0,4.0]}[key]
@@ -80,6 +80,7 @@ func apply(district: Node, key: String = "") -> void:
 	var vp := district.get_viewport() as Viewport
 	var env: Environment = district.get_node("NightAtmosphere").environment
 	var moon := district.get_node("SoftMoonlight") as DirectionalLight3D
+	if key in ["", "auto_open_doors"]: district.player.auto_open_doors = values.auto_open_doors
 	if key in ["", "reduced_flash"]: district.player.reduced_flash = values.reduced_flash
 	if key in ["", "scale"]: vp.scaling_3d_scale = values.scale
 	if key in ["", "msaa"]: vp.msaa_3d = values.msaa

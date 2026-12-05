@@ -28,6 +28,14 @@ const EnvironmentPulse = preload("res://game/equipment/environment_pulse.gd")
 const ControlLayout = preload("res://game/ui/control_layout.gd")
 var control_layout := ControlLayout.new()
 var editing_controls := false
+var loadout := [0, 10]
+var active_slot := 0
+var catalog_slot := 0
+var slot_ammo := [Vector2i(34,4), Vector2i(16,4)]
+var auto_open_doors := false
+var nearby_doors := {}
+var preview_visual: Node3D
+const ThrowPreview = preload("res://game/ui/throw_preview.gd")
 var camera := Camera3D.new()
 var move_finger := -1
 var look_finger := -1
@@ -162,6 +170,7 @@ func _physics_process(delta: float) -> void:
 		arena.confine_spawn(self, arena.local_spawn)
 	update_camera(delta)
 	update_door_focus()
+	update_auto_doors()
 	if use_queued:
 		use_queued = false
 		if is_instance_valid(focused_door):
@@ -187,6 +196,9 @@ func _physics_process(delta: float) -> void:
 			if throw_preview_left <= 0.0:
 				throw_path = arena.preview_throw()
 				throw_preview_left = 0.08
+				if is_instance_valid(preview_visual): preview_visual.update_points(throw_path)
+	if is_instance_valid(preview_visual):
+		preview_visual.visible = throw_aim and health > 0 and not menu_open and not catalog_open and not throw_path.is_empty()
 	if health <= 0:
 		set_throw_aim(false)
 		var fall := smoothstep(0,0.65,death_time)
@@ -242,6 +254,29 @@ func update_door_focus() -> void:
 	if not hit.is_empty() and hit.collider.is_in_group("interactive_door"):
 		focused_door = hit.collider
 
+func update_auto_doors() -> void:
+	if not auto_open_doors or menu_open or catalog_open or health <= 0 or not is_instance_valid(arena) or arena.round_phase == "results":
+		nearby_doors.clear()
+		return
+	if not is_instance_valid(arena.district): return
+	var inside := {}
+	var selected: Node
+	var distance := INF
+	for id in arena.district.doors:
+		var door: Node = arena.district.doors[id]
+		var radius := 1.45 if nearby_doors.has(id) else 1.15
+		if not arena.door_in_range(door,self,radius): continue
+		inside[id] = true
+		if not nearby_doors.has(id) and not door.opened:
+			var d: float = global_position.distance_squared_to(door.global_position)
+			if d < distance:
+				selected = door
+				distance = d
+	nearby_doors = inside
+	if is_instance_valid(selected):
+		arena.open_door(selected)
+		avatar.reach_for(selected.handle)
+
 func equipment_button_center() -> Vector2:
 	var screen := get_viewport().get_visible_rect().size
 	return Vector2(screen.x - 54.0, screen.y * 0.28)
@@ -267,8 +302,28 @@ func fire_button_center() -> Vector2:
 func jump_center() -> Vector2:
 	return control_rect("jump").get_center()
 
-func weapon_slot() -> Rect2:
-	return control_rect("weapon")
+func weapon_slot(index: int = -1) -> Rect2:
+	var rect := control_rect("weapon")
+	if index < 0: return rect
+	return Rect2(rect.position + Vector2(rect.size.x*.5*index,0),Vector2(rect.size.x*.5,rect.size.y))
+
+func press_weapon_slot(index: int) -> void:
+	set_throw_aim(false)
+	if index == active_slot:
+		request_reload()
+	elif is_instance_valid(arena):
+		reset_controls()
+		arena.activate_slot(index)
+
+func weapon_slot_at(point: Vector2) -> int:
+	for i in range(2):
+		if weapon_slot(i).has_point(point): return i
+	return -1
+
+func ammo_for_slot(index: int) -> Vector2i:
+	if index == active_slot: return Vector2i(avatar.rounds, avatar.mags)
+	if is_instance_valid(arena) and arena.mode == "client": return slot_ammo[index]
+	return get_meta("ammo_stash", {}).get(loadout[index], Vector2i(avatar.Gear.ITEMS[loadout[index]][1], avatar.MAX_MAGS))
 
 func update_fire_preview_input() -> void:
 	if is_instance_valid(arena) and not arena.combat_active(): return
@@ -342,11 +397,15 @@ func _input(event: InputEvent) -> void:
 		if catalog_open:
 			if key == KEY_Q or catalog_box(0, 0).has_point(point):
 				toggle_catalog()
+				get_viewport().set_input_as_handled()
+				return
+			for i in range(2):
+				if catalog_box(3, i).has_point(point): catalog_slot = i
 			for i in range(3):
 				if catalog_box(1, i).has_point(point): catalog_group = i
 			for i in range(5):
 				if catalog_box(2, i).has_point(point):
-					arena.choose_weapon(catalog_group * 5 + i)
+					arena.configure_slot(catalog_slot, catalog_group * 5 + i)
 					toggle_catalog()
 					break
 			get_viewport().set_input_as_handled()
@@ -385,8 +444,8 @@ func _input(event: InputEvent) -> void:
 			if event.position.distance_to(jump_center()) <= jump_radius():
 				jump_requested = true
 				return
-			if weapon_slot().has_point(event.position):
-				request_reload()
+			if weapon_slot_at(event.position) >= 0:
+				press_weapon_slot(weapon_slot_at(event.position))
 				return
 			if event.position.distance_to(fire_button_center()) <= fire_radius():
 				if fire_finger == -1:
@@ -435,11 +494,14 @@ func _input(event: InputEvent) -> void:
 			fire_mouse_held = false
 			update_fire_preview_input()
 			return
+		if not mouse_captured and is_instance_valid(focused_door) and interaction_rect().has_point(event.position):
+			use_queued = true
+			return
 		if not mouse_captured and event.position.distance_to(jump_center()) <= jump_radius():
 			jump_requested = true
 			return
-		if not mouse_captured and weapon_slot().has_point(event.position):
-			request_reload()
+		if not mouse_captured and weapon_slot_at(event.position) >= 0:
+			press_weapon_slot(weapon_slot_at(event.position))
 			return
 		if mouse_captured or event.position.distance_to(fire_button_center()) <= fire_radius():
 			fire_mouse_held = true
@@ -495,6 +557,9 @@ func _exit_tree() -> void:
 func toggle_catalog() -> void:
 	catalog_open = not catalog_open
 	if catalog_open:
+		set_throw_aim(false)
+		throw_menu = false
+		catalog_slot = active_slot
 		catalog_group = avatar.weapon / 5
 		catalog_mouse = mouse_captured
 		reset_controls()
@@ -508,31 +573,38 @@ func catalog_box(kind: int, index: int) -> Rect2:
 	var width := minf(screen.x - 32.0, 540.0)
 	var height := minf(screen.y - 24.0, 376.0)
 	var origin := (screen - Vector2(width, height)) * 0.5
-	var row_height := (height - 89.0) / 5.0
+	var row_height := (height - 124.0) / 5.0
 	match kind:
+		3: return Rect2(origin + Vector2(12 + index*(width-24)/2, 43),Vector2((width-24)/2-4,32))
 		0: return Rect2(origin + Vector2(width - 76, 8), Vector2(64, 30))
-		1: return Rect2(origin + Vector2(12 + index * (width - 24) / 3, 45), Vector2((width - 24) / 3 - 4, 33))
-		2: return Rect2(origin + Vector2(12, 84 + index * row_height), Vector2(width - 24, row_height - 4))
+		1: return Rect2(origin + Vector2(12 + index * (width - 24) / 3, 80), Vector2((width - 24) / 3 - 4, 33))
+		2: return Rect2(origin + Vector2(12, 119 + index * row_height), Vector2(width - 24, row_height - 4))
 	return Rect2(origin, Vector2(width, height))
 
 func throw_box(row: int) -> Rect2:
 	var box := control_rect("throw")
-	return Rect2(box.position + Vector2(0, row*49*control_scale("throw")*throw_direction()), box.size)
+	return Rect2(box.position + Vector2(0, row*(box.size.y+8*control_scale("throw"))*throw_direction()), box.size)
 
 func throw_direction() -> float:
-	return 1.0 if control_rect("throw").position.y < 98*control_scale("throw") else -1.0
+	return 1.0 if control_rect("throw").position.y < 144*control_scale("throw") else -1.0
 
 func throw_chevron() -> Rect2:
 	var box := throw_box(0)
-	return Rect2(box.position + Vector2(box.size.x*76.0/104.0,0),Vector2(box.size.x*28.0/104.0,box.size.y))
+	var size := 26*control_scale("throw")
+	# Separate it from the two option rows, toward the right.
+	return Rect2(box.position + Vector2(box.size.x-size*.25,-size*.2),Vector2(size,size))
 
 func set_throw_aim(enabled: bool) -> void:
 	throw_aim = enabled and throw_stock[throwable] > 0
 	if is_instance_valid(throw_prop): throw_prop.queue_free()
 	throw_prop = null
 	throw_path.clear()
+	if is_instance_valid(preview_visual): preview_visual.hide()
 	throw_preview_left = 0.0
 	if throw_aim:
+		if not is_instance_valid(preview_visual):
+			preview_visual = ThrowPreview.new()
+			arena.add_child(preview_visual)
 		reset_controls()
 		avatar.reset_equipment_motion()
 		var scene: PackedScene = arena.THROW_MODELS[throwable]
