@@ -15,10 +15,10 @@ func _draw() -> void:
 		return
 	if player.smoke_cover > 0:
 		draw_rect(Rect2(Vector2.ZERO,screen),Color(.30,.35,.38,player.smoke_cover*.86))
-	for i in range(3):
+	for i in range(1):
 		var rect: Rect2 = player.gear_button(i)
 		draw_rect(rect,Color("#152631dd"))
-		draw_string(ThemeDB.fallback_font,rect.position+Vector2(0,24),["Loadout",["Frag","Smoke","Flash"][player.throwable],"Throw"][i],HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,14)
+		draw_string(ThemeDB.fallback_font,rect.position+Vector2(0,24),"Loadout",HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,14)
 	if player.catalog_open and not player.menu_open:
 		draw_catalog(screen)
 		return
@@ -37,6 +37,8 @@ func _draw() -> void:
 	var slot: Rect2 = player.weapon_slot()
 	draw_rect(slot, Color("#13202bed"))
 	draw_rect(Rect2(slot.position, Vector2(3, slot.size.y)), Color("#75d6cf"))
+	if is_instance_valid(player.arena):
+		draw_throw_slot()
 	var a = player.avatar
 	draw_string(ThemeDB.fallback_font, slot.position + Vector2(12,19), str(a.Gear.ITEMS[a.weapon][0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
 	draw_string(ThemeDB.fallback_font, slot.position + Vector2(100,19), "%d / %d     MAG %d / %d" % [a.rounds,a.CAPACITY,a.mags,a.MAX_MAGS], HORIZONTAL_ALIGNMENT_LEFT,-1,15)
@@ -178,3 +180,21 @@ func draw_catalog(screen: Vector2) -> void:
 		draw_string(font, row.position + Vector2(12, row.size.y * 0.5 + 5), item[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
 		var stats := "%d rounds  ·  %.1f/s  ·  %.1fs reload" % [item[1], 1.0 / item[2], item[4]]
 		draw_string(font, row.position + Vector2(105, row.size.y * 0.5 + 5), stats, HORIZONTAL_ALIGNMENT_RIGHT, row.size.x - 116, 13, Color("#c1d5de"))
+
+func draw_throw_slot() -> void:
+	var font := ThemeDB.fallback_font
+	for row in range(3 if player.throw_menu else 1):
+		var id: int = (player.throwable + row)%3
+		var box: Rect2 = player.throw_box(row)
+		draw_rect(box, Color("#315955") if row == 0 and player.throw_aim else Color("#152631"))
+		draw_string(font, box.position + Vector2(7,26), "%s ×%d" % [["Frag","Smoke","Flash"][id],player.throw_stock[id]],HORIZONTAL_ALIGNMENT_LEFT,-1,13)
+	draw_string(font, player.throw_chevron().position + Vector2(7,26), "^",HORIZONTAL_ALIGNMENT_LEFT,-1,17)
+	if not player.throw_aim: return
+	var view: Camera3D = player.camera
+	for at in player.throw_path:
+		if not view.is_position_behind(at):
+			draw_circle(view.unproject_position(at),2.7,Color("#a6eee5"))
+	if not player.throw_path.is_empty():
+		var landing: Vector3 = player.throw_path[-1]
+		if not view.is_position_behind(landing):
+			draw_arc(view.unproject_position(landing),9,0,TAU,24,Color("#a6eee5"),2,true)

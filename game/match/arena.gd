@@ -157,6 +157,7 @@ func disconnect_session() -> void:
 	status = "Offline"
 	local_team = 0
 	player.health = 100
+	player.throw_stock = [2, 2, 2]
 	player.blind = 0
 	player.smoke_cover = 0
 	for cloud in clouds: cloud.node.queue_free()
@@ -625,6 +626,7 @@ func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array, angle
 const Gear = preload("res://game/equipment/gear.gd")
 var switch_after := {}
 var throw_after := {}
+const THROW_MODELS := [preload("res://game/equipment/studio/Frag.glb"), preload("res://game/equipment/studio/Smoke.glb"), preload("res://game/equipment/studio/Flash.glb")]
 var projectiles: Array[Dictionary] = []
 var clouds: Array[Dictionary] = []
 
@@ -670,6 +672,12 @@ func launch(unit: Node,kind: int,team_id: int,forward: Vector3) -> void:
 	if kind < 0 or kind > 2 or unit.health <= 0: return
 	var now := Time.get_ticks_msec()
 	if now < int(throw_after.get(unit,0)): return
+	var stock: Array = player.throw_stock if unit == player else unit.get_meta("throw_stock", [2, 2, 2])
+	if stock[kind] <= 0: return
+	stock[kind] -= 1
+	if unit != player:
+		unit.set_meta("throw_stock", stock)
+		sync_throw_stock.rpc_id(unit.participant_id, stock)
 	throw_after[unit] = now+2300
 	var origin: Vector3 = unit.position+Vector3.UP*1.3
 	var motion := forward*9+Vector3.UP*3
@@ -695,7 +703,7 @@ func sphere(color: Color,radius: float,pos: Vector3) -> MeshInstance3D:
 @rpc("authority","reliable")
 func show_throw(kind: int,pos: Vector3,v: Vector3,team_id: int) -> void:
 	if mode == "client" and not client_ready: return
-	var scene := load("res://game/equipment/studio/%s.glb" % ["Frag","Smoke","Flash"][kind]) as PackedScene
+	var scene: PackedScene = THROW_MODELS[kind]
 	var prop := scene.instantiate() as Node3D
 	add_child(prop)
 	prop.position = pos
@@ -812,3 +820,23 @@ func spawn_smoke(at: Vector3, remaining: float) -> void:
 func sync_smoke(at: Vector3,remaining: float) -> void:
 	if mode == "client" and remaining > 0:
 		spawn_smoke(at,remaining)
+
+@rpc("authority", "reliable")
+func sync_throw_stock(stock: Array) -> void:
+	if mode == "client": player.throw_stock = stock
+
+func preview_throw() -> PackedVector3Array:
+	var points := PackedVector3Array()
+	var at: Vector3 = player.position + Vector3.UP * 1.3
+	var v: Vector3 = -player.camera.global_basis.z * 9 + Vector3.UP * 3
+	for i in range(79):
+		if i % 5 == 0 or i == 78: points.append(at)
+		v += Vector3.DOWN * (14.0 / 60.0)
+		var next := at + v / 60.0
+		var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at, next, 1))
+		if hit.is_empty():
+			at = next
+		else:
+			at = hit.position + hit.normal * 0.04
+			v = v.bounce(hit.normal) * 0.38
+	return points

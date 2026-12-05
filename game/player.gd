@@ -36,6 +36,12 @@ var reload_sound_phase := 0
 var last_audio_impairment := 0.0
 const Audio = preload("res://game/audio/arena_audio.gd")
 var throwable := 0
+var throw_stock := [2, 2, 2]
+var throw_menu := false
+var throw_aim := false
+var throw_prop: Node3D
+var throw_preview_left := 0.0
+var throw_path := PackedVector3Array()
 var health := 100
 var arena: Node
 var shot_glow := 0.0
@@ -167,7 +173,16 @@ func _physics_process(delta: float) -> void:
 		Audio.play_at(self,equipment.global_position,Audio.gear_phase(avatar.weapon,phase),-14,16)
 	reload_sound_phase = phase
 	equipment.visible = death_time < 0.85 and (equipment.inspecting or not avatar.reaching)
+	if is_instance_valid(throw_prop):
+		throw_prop.visible = throw_aim and health > 0 and not menu_open and not catalog_open
+		if throw_prop.visible:
+			equipment.hide()
+			throw_preview_left -= delta
+			if throw_preview_left <= 0.0:
+				throw_path = arena.preview_throw()
+				throw_preview_left = 0.08
 	if health <= 0:
+		set_throw_aim(false)
 		var fall := smoothstep(0,0.65,death_time)
 		camera.position.y = lerpf(EYE_HEIGHT,0.28,fall)
 		camera.rotation.z = fall*0.98
@@ -300,6 +315,10 @@ func _input(event: InputEvent) -> void:
 		var point := Vector2(-999,-999)
 		if event is InputEventScreenTouch and event.pressed: point = event.position
 		if event is InputEventMouseButton and event.pressed and not mouse_captured: point = event.position
+		if event is InputEventMouseButton and event.pressed and mouse_captured and event.button_index == MOUSE_BUTTON_LEFT and throw_aim:
+			release_throw()
+			get_viewport().set_input_as_handled()
+			return
 		var key: int = event.physical_keycode if event is InputEventKey and event.pressed and not event.echo else 0
 		if catalog_open:
 			if key == KEY_Q or catalog_box(0, 0).has_point(point):
@@ -317,12 +336,28 @@ func _input(event: InputEvent) -> void:
 			toggle_catalog()
 			get_viewport().set_input_as_handled()
 			return
-		if key == KEY_T or gear_button(1).has_point(point):
-			throwable = (throwable+1)%3
+		if throw_menu and key == 0:
+			for i in range(1, 3):
+				if throw_box(i).has_point(point):
+					var was_aiming := throw_aim
+					set_throw_aim(false)
+					throwable = (throwable+i)%3
+					if was_aiming: set_throw_aim(true)
+					throw_menu = false
+					get_viewport().set_input_as_handled()
+					return
+		if key == KEY_T or throw_chevron().has_point(point):
+			throw_menu = not throw_menu
 			get_viewport().set_input_as_handled()
 			return
-		if key == KEY_G or gear_button(2).has_point(point):
-			arena.throw_item(throwable)
+		if key == KEY_G or throw_box(0).has_point(point):
+			if throw_aim and key == KEY_G: release_throw()
+			else: set_throw_aim(not throw_aim)
+			throw_menu = false
+			get_viewport().set_input_as_handled()
+			return
+		if throw_aim and fire_button_center().distance_to(point) <= ACTION_RADIUS:
+			release_throw()
 			get_viewport().set_input_as_handled()
 			return
 	if event is InputEventScreenTouch:
@@ -468,3 +503,29 @@ func catalog_box(kind: int, index: int) -> Rect2:
 		1: return Rect2(origin + Vector2(12 + index * (width - 24) / 3, 45), Vector2((width - 24) / 3 - 4, 33))
 		2: return Rect2(origin + Vector2(12, 84 + index * row_height), Vector2(width - 24, row_height - 4))
 	return Rect2(origin, Vector2(width, height))
+
+func throw_box(row: int) -> Rect2:
+	var slot := weapon_slot()
+	return Rect2(Vector2(slot.end.x + 5, slot.position.y - row*49), Vector2(104,48))
+
+func throw_chevron() -> Rect2:
+	var box := throw_box(0)
+	return Rect2(box.position + Vector2(76,0), Vector2(28,48))
+
+func set_throw_aim(enabled: bool) -> void:
+	throw_aim = enabled and throw_stock[throwable] > 0
+	if is_instance_valid(throw_prop): throw_prop.queue_free()
+	throw_prop = null
+	throw_path.clear()
+	throw_preview_left = 0.0
+	if throw_aim:
+		reset_controls()
+		avatar.reset_equipment_motion()
+		var scene: PackedScene = arena.THROW_MODELS[throwable]
+		throw_prop = scene.instantiate() as Node3D
+		avatar.equipment_anchor.add_child(throw_prop)
+		throw_prop.position = Vector3(-0.13,-0.065,-0.055)
+
+func release_throw() -> void:
+	arena.throw_item(throwable)
+	set_throw_aim(false)
