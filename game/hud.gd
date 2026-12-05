@@ -146,6 +146,8 @@ func _draw() -> void:
 		veil.a = strength
 		draw_rect(Rect2(Vector2.ZERO,screen),veil)
 
+	if is_instance_valid(player.arena): draw_round(screen)
+
 func hint(screen: Vector2, message: String) -> void:
 	var font := ThemeDB.fallback_font
 	var width := font.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
@@ -198,3 +200,31 @@ func draw_throw_slot() -> void:
 		var landing: Vector3 = player.throw_path[-1]
 		if not view.is_position_behind(landing):
 			draw_arc(view.unproject_position(landing),9,0,TAU,24,Color("#a6eee5"),2,true)
+
+func draw_round(screen: Vector2) -> void:
+	var a = player.arena
+	if a.round_phase == "practice": return
+	var font := ThemeDB.fallback_font
+	var seconds := ceili(a.round_left)
+	if a.round_phase == "results":
+		draw_rect(Rect2(Vector2.ZERO, screen), Color("#0c121aee"))
+		var title := "Draw"
+		if a.scores[0] != a.scores[1]: title = "Blue wins" if a.scores[0] > a.scores[1] else "Red wins"
+		var width := minf(460, screen.x - 28)
+		var left := (screen.x - width) * 0.5
+		draw_string(font, Vector2(left, 50), "%s   %d–%d" % [title,a.scores[0],a.scores[1]], HORIZONTAL_ALIGNMENT_CENTER,width,26)
+		draw_string(font, Vector2(left, 82), "Participant                 Kills / Deaths / Damage", HORIZONTAL_ALIGNMENT_CENTER,width,15)
+		var row_height := minf(23.0, (screen.y - 115.0) / maxi(1,a.standings.size()))
+		for i in range(a.standings.size()):
+			var row: Array = a.standings[i]
+			var name := "You" if row[0] == multiplayer.get_unique_id() else ("NPC %d" % -row[0] if row[0] < 0 else "Player %d" % row[0])
+			draw_string(font, Vector2(left, 101 + i * row_height), "%d. %s" % [i+1,name], HORIZONTAL_ALIGNMENT_LEFT,-1,maxi(8,mini(16,int(row_height))))
+			draw_string(font, Vector2(left+width-160, 101 + i * row_height), "%d     %d     %d" % [row[1],row[2],row[3]], HORIZONTAL_ALIGNMENT_RIGHT,160,maxi(8,mini(16,int(row_height))))
+		return
+	var caption := "%02d:%02d" % [seconds / 60, seconds % 60]
+	if a.round_phase == "warmup":
+		caption = "Get ready  %d" % seconds
+	elif a.round_duration - a.round_left < 1.2:
+		caption = "Round started"
+	var width := 240.0
+	draw_string(font,Vector2((screen.x-width)*0.5,55),caption,HORIZONTAL_ALIGNMENT_CENTER,width,20,Color("#ffbc75") if seconds <= 10 else Color.WHITE)

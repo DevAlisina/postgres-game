@@ -134,7 +134,7 @@ func _physics_process(delta: float) -> void:
 	var touch_move := stick_offset.normalized() * smoothstep(0.09, RUN_ENTER, touch_strength)
 	var movement := (keyboard + touch_move).limit_length()
 	sprinting = wants_sprint(stick_offset, keyboard, Input.is_physical_key_pressed(KEY_SHIFT))
-	if menu_open or catalog_open or health <= 0:
+	if menu_open or catalog_open or health <= 0 or (is_instance_valid(arena) and arena.round_phase == "results"):
 		movement = Vector2.ZERO
 		sprinting = false
 		jump_requested = false
@@ -154,6 +154,8 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= 19.0 * delta
 	move_and_slide()
+	if is_instance_valid(arena):
+		arena.confine_spawn(self, arena.local_spawn)
 	update_camera(delta)
 	update_door_focus()
 	if use_queued:
@@ -252,6 +254,7 @@ func weapon_slot() -> Rect2:
 	return Rect2(Vector2(size.x * 0.5 - 114, size.y - 58), Vector2(228, 48))
 
 func update_fire_preview_input() -> void:
+	if is_instance_valid(arena) and not arena.combat_active(): return
 	avatar.fire_preview_held = fire_finger != -1 or fire_mouse_held
 	if avatar.fire_preview_held:
 		avatar.play_fire_preview()
@@ -310,7 +313,7 @@ func _notification(what: int) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _input(event: InputEvent) -> void:
-	if menu_open or health <= 0: return
+	if menu_open or health <= 0 or (is_instance_valid(arena) and arena.round_phase == "results"): return
 	if is_instance_valid(arena):
 		var point := Vector2(-999,-999)
 		if event is InputEventScreenTouch and event.pressed: point = event.position

@@ -12,16 +12,17 @@ static func consume() -> Dictionary:
 	pending.clear()
 	return result
 
-static func launch(tree: SceneTree, mode: String, map_id: String, address := "", port := DEFAULT_PORT) -> Error:
+static func launch(tree: SceneTree, mode: String, map_id: String, address := "", port := DEFAULT_PORT, duration := 300) -> Error:
 	for map in MAPS:
 		if map.id == map_id:
-			pending = {"mode":mode, "map":map_id, "address":address, "port":port}
+			pending = {"mode":mode, "map":map_id, "address":address, "port":port, "duration":duration}
 			tree.paused = false
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			Input.emulate_mouse_from_touch = false
-			var err := tree.change_scene_to_file(map.scene)
-			if err != OK: pending.clear()
-			return err
+			var loader := preload("res://game/ui/map_loading.gd").new()
+			loader.path = map.scene
+			tree.root.add_child(loader)
+			return OK
 	return ERR_DOES_NOT_EXIST
 
 static func return_to_menu(tree: SceneTree, reason := "") -> Error:

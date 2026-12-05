@@ -11,6 +11,9 @@ var status: Label
 var view := "main"
 var selected_mode := "offline"
 var selected_map := "sector07"
+var music := AudioStreamPlayer.new()
+var music_fade: Tween
+var round_duration := 300
 var launching := false
 var preview_model: Node3D
 var preview_animator: AnimationPlayer
@@ -25,6 +28,12 @@ func _ready() -> void:
 	discovery.query_failed.connect(func():
 		if view == "join" and is_instance_valid(status):
 			status.text = "Broadcast unavailable. Enter the host IP manually."
+	)
+	music.stream = preload("res://game/audio/menu_theme.mp3")
+	music.volume_db = -60
+	add_child(music)
+	music.finished.connect(func():
+		if view == "main" and not launching: music.play()
 	)
 	build_layout()
 	show_main()
@@ -125,6 +134,17 @@ func add_light(parent: Node3D, at: Vector3, color: Color, energy: float, reach: 
 func reset_view(next: String) -> void:
 	discovery.stop()
 	view = next
+	if music_fade: music_fade.kill()
+	if view == "main" and not launching and DisplayServer.get_name() != "headless":
+		if not music.playing:
+			music.volume_db = -60
+			music.play()
+		music_fade = create_tween()
+		music_fade.tween_property(music, "volume_db", -13.0, 1.5)
+	elif music.playing:
+		music_fade = create_tween()
+		music_fade.tween_property(music, "volume_db", -60.0, 0.35)
+		music_fade.tween_callback(music.stop)
 	for child in content.get_children():
 		content.remove_child(child)
 		child.queue_free()
@@ -186,6 +206,13 @@ func show_maps(mode: String) -> void:
 		button.button_group = group
 		button.button_pressed = id == selected_map
 		list.add_child(button)
+	var duration := OptionButton.new()
+	for seconds in [120,180,300,480,600]:
+		duration.add_item("%d min" % (seconds / 60), seconds)
+	duration.select(2)
+	round_duration = 300
+	duration.item_selected.connect(func(index: int): round_duration = duration.get_item_id(index))
+	content.add_child(duration)
 	content.add_child(MenuTheme.button("Start", func(): start(selected_mode, selected_map), true))
 	content.add_child(MenuTheme.button("Back", show_main))
 
@@ -251,7 +278,7 @@ func start(mode: String, map: String, address := "", port := Flow.DEFAULT_PORT) 
 	if launching: return
 	launching = true
 	discovery.stop()
-	var err := Flow.launch(get_tree(), mode, map, address, port)
+	var err := Flow.launch(get_tree(), mode, map, address, port, round_duration)
 	if err != OK:
 		launching = false
 		Input.emulate_mouse_from_touch = true
@@ -266,3 +293,10 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.physical_keycode == KEY_ESCAPE and event.pressed and not event.echo and view != "main":
 		get_viewport().set_input_as_handled()
 		show_main()
+
+func map_load_failed() -> void:
+	Flow.pending.clear()
+	Flow.message = "Could not load map."
+	launching = false
+	Input.emulate_mouse_from_touch = true
+	show_main()

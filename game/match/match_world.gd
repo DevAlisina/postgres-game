@@ -65,6 +65,8 @@ func _ready() -> void:
 	debug_menu.navigation = pause_menu
 	debug_menu.closed.connect(pause_menu.settings_closed)
 	add_child(pause_menu)
+	if launch.get("mode") in ["offline", "host"]:
+		arena.start_round(int(launch.get("duration",300)))
 	# Scene entry uses the same arena operations as the original debug controls.
 	match launch.get("mode", "offline"):
 		"host":
