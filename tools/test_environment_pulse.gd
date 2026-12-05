@@ -24,6 +24,7 @@ func verify() -> void:
 	level.add_child(excluded)
 	await physics_frame
 	await physics_frame
+	var pooled_nodes := pulse.get_children()
 	pulse.trigger(Vector3(1, 0, 0), view, excluded.get_rid())
 	assert(pulse.last_contact.get("collider") == wall)
 	assert(pulse.source_flash.visible and pulse.surface_flash.visible)
@@ -34,7 +35,7 @@ func verify() -> void:
 	pulse.trigger(Vector3.ZERO, view, excluded.get_rid())
 	assert(pulse.last_contact.is_empty())
 	assert(pulse.source_flash.visible and not pulse.surface_flash.visible)
-	assert(pulse.get_child_count() == 2)
+	assert(pulse.get_children() == pooled_nodes)
 	pulse.clear()
 	assert(not pulse.source_flash.visible and pulse.last_contact.is_empty())
 	print("PASS: environmental contact, flash lifetime, miss, reuse and clear")
