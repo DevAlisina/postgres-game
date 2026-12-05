@@ -3,6 +3,8 @@ extends Node3D
 # Display of the exact Equipment Studio art asset; effects are managed separately.
 const MODEL = preload("res://game/equipment/r03.glb")
 var art: Node3D
+var magazine: Node3D
+var magazine_rest := Vector3.ZERO
 var effect_marker: MeshInstance3D
 var carry_anchor: Node3D
 var camera: Camera3D
@@ -12,6 +14,9 @@ var inspection_angle := 0.0
 func _ready() -> void:
 	art = MODEL.instantiate() as Node3D
 	add_child(art)
+	magazine = art.find_child("VisualAccessory", true, false) as Node3D
+	if magazine:
+		magazine_rest = magazine.position
 	art.scale = Vector3.ONE * 0.105
 	for mesh in art.find_children("*", "MeshInstance3D", true, false):
 		if str(mesh.name).to_lower().replace(" ", "").replace("_", "") == "solidnosecap":
@@ -57,3 +62,9 @@ func visual_effect_position() -> Vector3:
 		tip.x = bounds.end.x
 		return effect_marker.to_global(tip)
 	return global_position
+
+func pose_magazine(remaining: float, duration: float) -> void:
+	if magazine:
+		var phase := 1.0 - remaining / duration if remaining > 0 else 1.0
+		var travel := smoothstep(0.15,0.42,phase) * (1.0-smoothstep(0.55,0.82,phase))
+		magazine.position = magazine_rest + Vector3.DOWN * travel * 0.82

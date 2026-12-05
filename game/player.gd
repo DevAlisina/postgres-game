@@ -27,6 +27,8 @@ const EnvironmentPulse = preload("res://game/equipment/environment_pulse.gd")
 var camera := Camera3D.new()
 var move_finger := -1
 var look_finger := -1
+var health := 100
+var jump_requested := false
 var fire_finger := -1
 var fire_mouse_held := false
 var stick_origin := Vector2.ZERO
@@ -99,6 +101,9 @@ func _physics_process(delta: float) -> void:
 	var max_speed := RUN_SPEED if sprinting else WALK_SPEED
 	velocity.x = move_toward(velocity.x, direction.x * max_speed, 11.0 * delta)
 	velocity.z = move_toward(velocity.z, direction.z * max_speed, 11.0 * delta)
+	if jump_requested and is_on_floor():
+		velocity.y = 6.2
+	jump_requested = false
 	if not is_on_floor():
 		velocity.y -= 19.0 * delta
 	move_and_slide()
@@ -112,11 +117,12 @@ func _physics_process(delta: float) -> void:
 	play_steps(delta)
 	environment_pulse.advance(delta)
 	avatar.pose(delta, global_basis.inverse() * get_real_velocity(), is_on_floor(), sprinting)
+	equipment.pose_magazine(avatar.reload_left, avatar.reload_duration)
 	equipment.visible = equipment.inspecting or not avatar.reaching
 
 func _on_preview_pulse() -> void:
 	if not equipment.inspecting and not avatar.reaching:
-		environment_pulse.trigger(equipment.visual_effect_position(), camera, get_rid())
+		environment_pulse.trigger(equipment.visual_effect_position(), camera, get_rid(), avatar.spread_pixels())
 		recoil_angles.x += deg_to_rad(0.26)
 		recoil_angles_vel += Vector3(
 			randf_range(0.22, 0.34),
@@ -166,7 +172,14 @@ func equipment_button_center() -> Vector2:
 	return Vector2(screen.x - 64.0, screen.y * 0.5)
 
 func fire_button_center() -> Vector2:
-	return equipment_button_center() + Vector2(-88, 0)
+	return Vector2(48, get_viewport().get_visible_rect().size.y * 0.44)
+
+func jump_center() -> Vector2:
+	return fire_button_center() + Vector2(76, 32)
+
+func weapon_slot() -> Rect2:
+	var size := get_viewport().get_visible_rect().size
+	return Rect2(Vector2(size.x * 0.5 - 114, size.y - 58), Vector2(228, 48))
 
 func update_fire_preview_input() -> void:
 	avatar.fire_preview_held = fire_finger != -1 or fire_mouse_held
@@ -230,6 +243,12 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		touch_seen = true
 		if event.pressed:
+			if event.position.distance_to(jump_center()) <= 32:
+				jump_requested = true
+				return
+			if weapon_slot().has_point(event.position):
+				avatar.start_reload()
+				return
 			if event.position.distance_to(fire_button_center()) <= 32.0:
 				if fire_finger == -1:
 					fire_finger = event.index
@@ -268,12 +287,22 @@ func _input(event: InputEvent) -> void:
 			look(event.relative)
 	elif event is InputEventKey and event.physical_keycode == KEY_E and event.pressed and not event.echo:
 		use_queued = true
+	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_SPACE:
+		jump_requested = true
+	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_R:
+		avatar.start_reload()
 	elif event is InputEventKey and event.physical_keycode == KEY_I and event.pressed and not event.echo:
 		toggle_equipment_preview()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if not event.pressed:
 			fire_mouse_held = false
 			update_fire_preview_input()
+			return
+		if not mouse_captured and event.position.distance_to(jump_center()) <= 32:
+			jump_requested = true
+			return
+		if not mouse_captured and weapon_slot().has_point(event.position):
+			avatar.start_reload()
 			return
 		if mouse_captured or event.position.distance_to(fire_button_center()) <= 32.0:
 			fire_mouse_held = true

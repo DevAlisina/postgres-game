@@ -12,6 +12,26 @@ func _draw() -> void:
 	var center := screen * 0.5
 	var equipment_center: Vector2 = player.equipment_button_center()
 	var active: bool = player.equipment.inspecting
+	draw_health_row(Vector2(16, 16), player.health, 100)
+	var slot: Rect2 = player.weapon_slot()
+	draw_rect(slot, Color("#13202bed"))
+	draw_rect(Rect2(slot.position, Vector2(3, slot.size.y)), Color("#75d6cf"))
+	var a = player.avatar
+	draw_string(ThemeDB.fallback_font, slot.position + Vector2(12,19), "R03", HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
+	draw_string(ThemeDB.fallback_font, slot.position + Vector2(62,19), "%d / %d     MAG %d / %d" % [a.rounds,a.CAPACITY,a.mags,a.MAX_MAGS], HORIZONTAL_ALIGNMENT_LEFT,-1,15)
+	if a.reload_left <= 0:
+		var icon := slot.position + Vector2(12,28)
+		var shape := PackedVector2Array()
+		for vertex in [Vector2(0,0),Vector2(29,0),Vector2(31,-2),Vector2(67,-2),Vector2(67,0),Vector2(82,0),Vector2(82,2),Vector2(51,3),Vector2(48,11),Vector2(42,10),Vector2(42,4),Vector2(31,4),Vector2(27,10),Vector2(24,9),Vector2(25,4),Vector2(0,7)]:
+			shape.append(icon+vertex)
+		draw_colored_polygon(shape,Color("#a6c8cd"))
+	if a.reload_left > 0:
+		draw_string(ThemeDB.fallback_font, slot.position + Vector2(12,39), "Reload  %.1f s" % a.reload_left,HORIZONTAL_ALIGNMENT_LEFT,-1,13)
+		draw_rect(Rect2(slot.position + Vector2(0,44),Vector2(slot.size.x*(1-a.reload_left/a.reload_duration),3)),Color("#75d6cf"))
+	var jump: Vector2 = player.jump_center()
+	draw_circle(jump, 32, Color("#13202bd9"))
+	draw_arc(jump,32,0,TAU,48,Color("#b4c5ce"),2,true)
+	draw_polyline(PackedVector2Array([jump+Vector2(-10,3),jump+Vector2(0,-8),jump+Vector2(10,3)]),Color.WHITE,2,true)
 	var fire_center: Vector2 = player.fire_button_center()
 	var fire_color := Color("#75d6cf") if player.avatar.preview_time >= 0.0 else Color("#b4c5ce")
 	if active or player.avatar.reaching:
@@ -36,7 +56,7 @@ func _draw() -> void:
 	draw_line(equipment_center + Vector2(0,1), equipment_center + Vector2(0,14), Color.WHITE, 1.6, true)
 	draw_string(ThemeDB.fallback_font, equipment_center + Vector2(-45,55),
 		"Close" if active else "Inspect", HORIZONTAL_ALIGNMENT_CENTER, 90, 13, Color.WHITE)
-	var kick: float = clampf(player.avatar.recoil_pos.length() * 150.0, 0.0, 10.0)
+	var kick: float = player.avatar.spread_pixels()
 	if player.avatar.ready_weight > 0.01:
 		var ink := Color(1, 1, 1, player.avatar.ready_weight * 0.72)
 		for axis in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
@@ -69,6 +89,12 @@ func _draw() -> void:
 func hint(screen: Vector2, message: String) -> void:
 	var font := ThemeDB.fallback_font
 	var width := font.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-	var origin := Vector2((screen.x - width) * 0.5, screen.y - 29)
+	var origin := Vector2((screen.x - width) * 0.5, screen.y - 84)
 	draw_rect(Rect2(origin - Vector2(13, 20), Vector2(width + 26, 30)), Color(0.03, 0.06, 0.08, 0.83))
 	draw_string(font, origin, message, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+
+func draw_health_row(origin: Vector2, current: int, maximum: int) -> void:
+	draw_rect(Rect2(origin,Vector2(148,22)),Color("#13202bed"))
+	draw_rect(Rect2(origin+Vector2(6,15),Vector2(136,4)),Color("#3b454b"))
+	draw_rect(Rect2(origin+Vector2(6,15),Vector2(136*clampf(float(current)/maximum,0,1),4)),Color("#75d6cf"))
+	draw_string(ThemeDB.fallback_font,origin+Vector2(6,12),"HP  %d" % current,HORIZONTAL_ALIGNMENT_LEFT,-1,12)

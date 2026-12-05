@@ -26,6 +26,27 @@ const RECOIL_ROT_DAMPING := 22.0
 signal preview_pulse
 var preview_time := -1.0
 var fire_preview_held := false
+const CAPACITY := 30
+const MAX_MAGS := 4
+var rounds := CAPACITY
+var mags := MAX_MAGS
+var reload_left := 0.0
+var reload_duration := 0.0
+var jump_weight := 0.0
+var stride := 0.0
+var stride_weight := 0.0
+
+func spread_pixels() -> float:
+	return 2.0 + minf(recoil_pos.length() * 260.0, 12.0) + 6.0 * jump_weight + 3.0 * stride_weight
+
+func start_reload() -> void:
+	if reload_left > 0 or mags <= 0 or rounds == CAPACITY or reaching or not carrying_equipment:
+		return
+	reload_duration = 3.0 if rounds == 0 else 2.4
+	reload_left = reload_duration
+	preview_time = -1
+	ready_hold = 0
+
 var fire_cooldown := 0.0
 var ready_hold := 0.0
 var ready_weight := 0.0
@@ -114,12 +135,15 @@ func set_quality(value: int) -> void:
 	update_carry_pose()
 
 func play_fire_preview() -> void:
-	if carrying_equipment and not reaching and preview_time < 0.0:
+	if rounds > 0 and reload_left <= 0 and carrying_equipment and not reaching and preview_time < 0.0:
 		preview_time = 0.0
 		fire_cooldown = 0.0
 		ready_hold = READY_HOLD_TIME
 
 func trigger_shot() -> void:
+	if rounds == 0 or reload_left > 0:
+		return
+	rounds -= 1
 	ready_hold = READY_HOLD_TIME
 	# Sharp backward/upward impulse with slight per-shot horizontal and roll variance.
 	recoil_pos += Vector3(0, 0.004, 0.012)
@@ -135,6 +159,8 @@ func trigger_shot() -> void:
 		randf_range(115.0, 155.0)
 	)
 	preview_pulse.emit()
+	if rounds == 0:
+		start_reload()
 
 func advance_fire_preview(delta: float) -> void:
 	if not carrying_equipment or reaching:
@@ -213,7 +239,23 @@ func reach_for(_target: Node3D) -> void:
 func pose(delta: float, local_velocity: Vector3, grounded: bool, sprinting: bool) -> void:
 	if not is_instance_valid(animator):
 		return
+	stride_weight = lerpf(stride_weight, clampf(Vector2(local_velocity.x, local_velocity.z).length() / 3.6, 0, 1) if grounded else 0.0, 1.0-exp(-9*delta))
+	stride += delta * lerpf(6, 12, stride_weight)
+	jump_weight = lerpf(jump_weight, 0.0 if grounded else 1.0, 1-exp(-12*delta))
+	carry_pose.airborne = jump_weight
+	if reload_left > 0:
+		reload_left = maxf(0, reload_left-delta)
+		if reload_left == 0:
+			mags -= 1
+			rounds = CAPACITY
+			if fire_preview_held:
+				play_fire_preview()
 	advance_fire_preview(delta)
+	if carrying_equipment and not reaching:
+		var tilt := sin(PI * reload_left / reload_duration) if reload_left > 0 else 0.0
+		equipment_anchor.position += Vector3(sin(stride)*0.009*stride_weight, -0.055*jump_weight - 0.065*tilt + cos(2*stride)*0.007*stride_weight, 0)
+		equipment_anchor.rotation_degrees += Vector3(0, 12*tilt, -9*jump_weight - 23*tilt)
+		carry_pose.sync_wrist_targets()
 	var speed := Vector2(local_velocity.x, local_velocity.z).length()
 	if reaching:
 		if animator.is_playing():
@@ -222,7 +264,7 @@ func pose(delta: float, local_velocity: Vector3, grounded: bool, sprinting: bool
 		update_carry_pose()
 	var clip := "Idle"
 	var target_rate := 1.0
-	if grounded and speed > 0.12:
+	if (grounded or jump_weight > 0.1) and speed > 0.12:
 		clip = "Run" if sprinting and speed > 1.8 else "Walk"
 		target_rate = clampf(speed / (RUN_REFERENCE if clip == "Run" else WALK_REFERENCE), 0.16, 1.8)
 		# For backward motion play the walk cycle in reverse.

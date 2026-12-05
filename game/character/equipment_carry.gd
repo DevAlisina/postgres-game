@@ -7,6 +7,8 @@ var anchor: Node3D
 var arms: Array[PackedInt32Array] = []
 # Imported R/L chains lie on avatar -X/+X. The front and rear sockets follow that order.
 var wrist_markers := [Vector3(0.151, -0.022, -0.071), Vector3(-0.199, -0.066, -0.056)]
+var airborne := 0.0
+var leg_bones := PackedInt32Array()
 var finger_rotations: Dictionary[int, Quaternion] = {}
 var target_markers: Array[Marker3D] = []
 var pole_markers: Array[Marker3D] = []
@@ -15,6 +17,8 @@ func bind(rig: Skeleton3D, prop_anchor: Node3D) -> void:
 	anchor = prop_anchor
 	arms.clear()
 	finger_rotations.clear()
+	for joint in ["Thigh.L","Shin.L","Thigh.R","Shin.R"]:
+		leg_bones.append(rig.find_bone(joint))
 	for side in ["R", "L"]:
 		arms.append(PackedInt32Array([
 			rig.find_bone("UpperArm." + side),
@@ -82,6 +86,13 @@ func _process_modification() -> void:
 		var wrist_direction := Vector3(0.32, 0.13, 0.94) if index == 1 else Vector3(-0.05, 0.08, 1)
 		var palm_normal := Vector3(0.95, -0.08, -0.30) if index == 1 else Vector3(0, 1, -0.06)
 		orient_wrist(rig, arm[2], to_rig.basis * anchor.global_basis, wrist_direction, palm_normal, index)
+	if airborne > 0.001:
+		var angles := [-19.0, 31.0, -11.0, 24.0]
+		for i in range(leg_bones.size()):
+			var leg := leg_bones[i]
+			if leg >= 0:
+				var bend := Quaternion(Vector3.RIGHT, deg_to_rad(angles[i]) * airborne)
+				rig.set_bone_pose_rotation(leg, rig.get_bone_pose_rotation(leg) * bend)
 	for bone in finger_rotations:
 		rig.set_bone_pose_rotation(bone, finger_rotations[bone])
 

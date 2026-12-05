@@ -6,6 +6,8 @@ const REACH := 60.0
 const METAL_IMPACT = preload("res://game/audio/impact-metal.wav")
 const GRIT_IMPACT = preload("res://game/audio/impact-grit.wav")
 var impact_voices: Array[AudioStreamPlayer3D] = []
+var marks: Array[MeshInstance3D] = []
+var mark_cursor := 0
 var next_impact := 0
 var shot_audio := AudioStreamPlayer3D.new()
 var source_flash := Flash.new()
@@ -13,6 +15,21 @@ var surface_flash := Flash.new()
 var last_contact: Dictionary = {}
 
 func _ready() -> void:
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.035
+	disc.bottom_radius = 0.035
+	disc.height = 0.001
+	disc.radial_segments = 8
+	var ink := StandardMaterial3D.new()
+	ink.albedo_color = Color("#342f30")
+	disc.material = ink
+	for i in range(36):
+		var mark := MeshInstance3D.new()
+		mark.mesh = disc
+		add_child(mark)
+		mark.top_level = true
+		mark.hide()
+		marks.append(mark)
 	var variations := AudioStreamRandomizer.new()
 	for clip in [preload("res://game/audio/r03-shot.wav"), preload("res://game/audio/r03-crack.wav"), preload("res://game/audio/r03-thump.wav")]:
 		variations.add_stream(-1, clip)
@@ -33,9 +50,11 @@ func _ready() -> void:
 	source_flash.top_level = true
 	surface_flash.top_level = true
 
-func trigger(source: Vector3, view: Camera3D, excluded: RID) -> void:
+func trigger(source: Vector3, view: Camera3D, excluded: RID, spread_pixels := 0.0) -> void:
 	var start := view.global_position
-	var aim_end := start - view.global_basis.z * REACH
+	var offset := Vector2.RIGHT.rotated(randf() * TAU) * sqrt(randf()) * spread_pixels
+	var screen_center := view.get_viewport().get_visible_rect().get_center()
+	var aim_end := start + view.project_ray_normal(screen_center + offset) * REACH
 	var query := PhysicsRayQueryParameters3D.create(start, aim_end, 1, [excluded])
 	last_contact = get_world_3d().direct_space_state.intersect_ray(query)
 
@@ -64,6 +83,11 @@ func trigger(source: Vector3, view: Camera3D, excluded: RID) -> void:
 		voice.pitch_scale = randf_range(0.92, 1.08)
 		voice.play()
 		var hit_normal: Vector3 = last_contact.normal
+		if hit_normal.length_squared() > 0.5:
+			var mark := marks[mark_cursor]
+			mark_cursor = (mark_cursor + 1) % marks.size()
+			mark.global_transform = Transform3D(Basis(Quaternion(Vector3.UP, hit_normal.normalized())), target_point + hit_normal * 0.003)
+			mark.show()
 		var spark_dir := (-shot_dir).reflect(hit_normal).lerp(hit_normal, 0.45).normalized()
 		surface_flash.show_pulse(last_contact.position + hit_normal * 0.02,
 			Color(1.0, 0.85, 0.45) if metal else Color(0.52, 0.45, 0.38), 0.12 if metal else 0.055, 0.15, Flash.Mode.SPARKS, spark_dir)
