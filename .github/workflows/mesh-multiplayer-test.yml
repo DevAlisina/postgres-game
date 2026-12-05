@@ -1,0 +1,136 @@
+name: Mesh Multiplayer Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      mesh_ip:
+        description: 'Phone Mesh IPv4 (from Cloudflare dashboard)'
+        required: true
+        default: '100.96.0.1'
+        type: string
+      udp_port:
+        description: 'Game server UDP port'
+        required: true
+        default: '24567'
+        type: string
+      initial_map:
+        description: 'Initial map (host map is negotiated automatically)'
+        required: true
+        default: sector07
+        type: choice
+        options:
+          - sector07
+          - block12
+      duration_seconds:
+        description: 'Keep test player connected for 10–300 seconds'
+        required: true
+        default: '120'
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: postgres-game-ci-mesh
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: 4.7.2
+
+jobs:
+  mesh-client:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      MESH_IP: ${{ inputs.mesh_ip }}
+      UDP_PORT: ${{ inputs.udp_port }}
+      INITIAL_MAP: ${{ inputs.initial_map }}
+      DURATION: ${{ inputs.duration_seconds }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate test inputs
+        run: |
+          python3 - <<'PY'
+          import os, ipaddress
+          ip = ipaddress.IPv4Address(os.environ["MESH_IP"])
+          assert ip in ipaddress.IPv4Network("100.96.0.0/12"), "Use a Cloudflare Mesh IP"
+          assert 1 <= int(os.environ["UDP_PORT"]) <= 65535, "Invalid UDP port"
+          assert 10 <= int(os.environ["DURATION"]) <= 300, "Duration must be 10–300 seconds"
+          assert os.environ["INITIAL_MAP"] in ("sector07", "block12"), "Unknown map"
+          PY
+
+      - name: Install Godot
+        run: |
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          mkdir -p "$RUNNER_TEMP/godot-bin"
+          curl -fsSL --retry 3 "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot-bin"
+          mv "$RUNNER_TEMP/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$RUNNER_TEMP/godot-bin/godot"
+          echo "$RUNNER_TEMP/godot-bin" >> "$GITHUB_PATH"
+
+      - name: Prepare game and import assets
+        run: |
+          python3 tools/sector07/apply_vertex_lighting.py
+          godot --headless --path . --editor --import 2>&1 | tee "$RUNNER_TEMP/mesh-import.log"
+          if grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script' "$RUNNER_TEMP/mesh-import.log"; then exit 1; fi
+
+      - name: Install Cloudflare Mesh
+        run: |
+          curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor -o /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(. /etc/os-release && echo "$VERSION_CODENAME") main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cloudflare-mesh
+
+      - name: Connect CI Mesh node
+        env:
+          CF_MESH_TOKEN: ${{ secrets.CF_MESH_TOKEN }}
+        run: |
+          test -n "$CF_MESH_TOKEN" || { echo "::error::Missing CF_MESH_TOKEN repository secret"; exit 1; }
+          sudo systemctl start warp-svc
+          # Do not echo the connector token or store it in logs/artifacts.
+          sudo warp-cli --accept-tos connector new "$CF_MESH_TOKEN" >/dev/null 2>&1 || { echo "::error::Mesh node registration failed"; exit 1; }
+          sudo warp-cli --accept-tos connect
+          for i in $(seq 1 45); do
+            status="$(sudo warp-cli --accept-tos status)"
+            if grep -Eiq 'status update: connected|^connected$' <<< "$status"; then
+              echo "Mesh connected"
+              exit 0
+            fi
+            sleep 2
+          done
+          sudo warp-cli --accept-tos status
+          echo "::error::Mesh did not connect within 90 seconds"
+          exit 1
+
+      - name: Join real game and verify authoritative state
+        run: |
+          echo "Joining game on UDP port $UDP_PORT; keep phone host running."
+          timeout "$((DURATION + 60))s" godot --headless --path . --script tools/mesh_client_smoke.gd -- "$MESH_IP" "$UDP_PORT" "$INITIAL_MAP" "$DURATION" 2>&1 | tee "$RUNNER_TEMP/mesh-client.log"
+          grep -q '^PASS:' "$RUNNER_TEMP/mesh-client.log"
+          if grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script' "$RUNNER_TEMP/mesh-client.log"; then exit 1; fi
+
+      - name: Disconnect Mesh
+        if: always()
+        run: |
+          if command -v warp-cli >/dev/null; then
+            sudo warp-cli --accept-tos disconnect || true
+            sudo systemctl stop warp-svc || true
+          fi
+
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesh-test-logs
+          path: |
+            ${{ runner.temp }}/mesh-import.log
+            ${{ runner.temp }}/mesh-client.log
+          if-no-files-found: ignore
+          retention-days: 3
