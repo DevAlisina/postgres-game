@@ -6,7 +6,7 @@ const RUN_ENTER := 0.88
 const RUN_EXIT := 0.73
 const RUN_FORWARD_CONE := 0.75
 const SENSITIVITY := 0.003
-const STICK_RADIUS := 62.0
+const STICK_RADIUS := 86.0
 const ACTION_RADIUS := 40.0
 # V08 iris centers: source Y=7.008, Z=0.411 at 1.78 m model scale.
 # A small forward clearance keeps the first-person near plane out of clothing.
@@ -95,7 +95,7 @@ func _ready() -> void:
 	add_child(footstep)
 
 func _physics_process(delta: float) -> void:
-	damage_flash = maxf(0.0, damage_flash - delta * 2.3)
+	damage_flash = maxf(0.0, damage_flash - delta * 1.65)
 	var keyboard := Vector2(
 		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
@@ -303,8 +303,10 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		if event.index == move_finger:
 			stick_offset = (event.position - stick_origin).limit_length(STICK_RADIUS)
-		elif event.index == look_finger:
+		elif event.index == fire_finger or event.index == look_finger:
+			# The captured action finger keeps firing until release, even outside the fixed button.
 			look(event.relative)
+			get_viewport().set_input_as_handled()
 	elif event is InputEventKey and event.physical_keycode == KEY_E and event.pressed and not event.echo:
 		use_queued = true
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_SPACE:

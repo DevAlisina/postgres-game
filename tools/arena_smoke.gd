@@ -17,14 +17,83 @@ func verify() -> void:
 	for i in range(180):
 		await physics_frame
 	assert(first.position.distance_to(origin) > 0.8, "NPC must actually move")
+	assert(first.avatar.third_person and first.avatar.quality == 0)
+	assert(first.avatar.skeleton.get_bone_count() == 52)
+	assert(first.avatar.head_mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	assert(first.avatar.carry_pose.arm_ik.setting_count == 2)
+	assert(first.equipment.get_parent() == first.avatar.equipment_anchor)
+	var second: Node = arena.actors.values()[1]
+	assert(first.equipment.shared_body == second.equipment.shared_body)
+	assert(first.equipment.shared_body.get_surface_count() == 1)
+	assert(first.equipment.shared_accessory.get_surface_count() == 1)
+	var visual_triangles: int = (first.equipment.shared_body.surface_get_array_index_len(0) + first.equipment.shared_accessory.surface_get_array_index_len(0)) / 3
+	assert(visual_triangles > 2000 and visual_triangles < 5000)
+	first.avatar.pose(0.1, Vector3(0, 0, 1.0), true, false)
+	assert(first.avatar.active_clip == "Walk" and first.avatar.playback_rate < 0.0)
+	first.avatar.pose(0.1, Vector3(0, 0, -3.0), true, true)
+	assert(first.avatar.active_clip == "Run")
+	first.avatar.pose(0.1, Vector3.UP, false, false)
+	assert(first.avatar.jump_weight > 0.0)
+	first.note_pulse()
+	first.animate(0.016)
+	assert(first.avatar.ready_weight > 0.0 and first.indicator.visible)
+	first.reload_duration = 2.4
+	first.reload_left = 1.2
+	first.animate(0.016)
+	assert(first.equipment.magazine.position.y < first.equipment.magazine_rest.y)
+	first.avatar.reach_for(null)
+	first.animate(0.016)
+	assert(first.avatar.active_clip == "Reach" and not first.equipment.visible)
+	arena.set_counts(12,12)
+	assert(arena.actors.size() == 24)
+	for i in range(25): await physics_frame
 	assert(scene.player.fire_button_center().x > root.get_visible_rect().size.x * 0.5)
 	assert(scene.player.jump_center().y > scene.player.fire_button_center().y)
+	# Two independent touch fingers: fixed fire button, dragging still looks
+	# and the release outside its hit area ends the held action.
+	var player: CharacterBody3D = scene.player
+	var move_touch := InputEventScreenTouch.new()
+	move_touch.index = 0
+	move_touch.position = Vector2(150, 320)
+	move_touch.pressed = true
+	player._input(move_touch)
+	var touch := InputEventScreenTouch.new()
+	touch.index = 1
+	var fixed: Vector2 = player.fire_button_center()
+	touch.position = fixed
+	touch.pressed = true
+	player._input(touch)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 1
+	drag.position = fixed + Vector2(-90, -60)
+	drag.relative = Vector2(-90, -60)
+	var yaw: float = player.rotation.y
+	player._input(drag)
+	assert(player.rotation.y != yaw and player.fire_finger == 1 and player.avatar.fire_preview_held)
+	assert(player.move_finger == 0 and player.fire_button_center() == fixed)
+	touch.pressed = false
+	touch.position = drag.position
+	player._input(touch)
+	assert(player.fire_finger == -1 and not player.avatar.fire_preview_held)
+	assert(player.move_finger == 0)
+	player.reset_controls()
+	assert(player.STICK_RADIUS == 86.0)
 	arena.set_counts(0,0)
 	assert(arena.actors.is_empty())
 	arena.set_counts(2,3)
 	assert(arena.actors.size() == 5)
 	arena.damage(scene.player, 20, 1)
 	assert(scene.player.health == 80 and scene.player.damage_flash == 1.0)
+	# The HUD draws a live progress ring and never divides by zero.
+	scene.player.avatar.rounds = 20
+	scene.player.avatar.start_reload()
+	for i in range(14): await process_frame
+	var hud: Node = null
+	for candidate in scene.find_children("*", "Control", true, false):
+		if candidate.get_script() == preload("res://game/hud.gd"):
+			hud = candidate
+			break
+	assert(is_instance_valid(hud) and hud.reload_mix > 0.0)
 	arena.damage(scene.player, 20, 0)
 	assert(scene.player.health == 80)
 	for i in range(45):

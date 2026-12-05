@@ -220,3 +220,34 @@ The first-person body is now the articulated POSTGRES Explorer from the V08 Char
   For a real local two-process network test, start
   `godot --headless --path . --script tools/listen_smoke.gd -- --host`,
   then run the same command with `--client` in another terminal.
+
+### Arena V2 — shared character visuals and mobile HUD
+
+- NPCs and remote players use the same Explorer animation controller as the
+  local avatar, fixed to Low (full head visible, no per-actor dynamic shadows).
+  Their equipment is derived from the original model and reduced from 10,734
+  to 3,833 triangles. A cached static mesh and a separate cached accessory
+  mesh preserve the moving accessory animation with two draw surfaces per
+  participant. Regenerate the low prop with
+  `blender -b -t 2 --python tools/equipment/build_low_prop.py`.
+- Third-person playback shares carry IK, walk/run and reverse walk, airborne
+  body motion, the ready/cosmetic response, reload tilt and accessory motion,
+  and Reach. Camera-only inspection is represented as a held inspection pose
+  in third person. NPCs reload after using their virtual magazines. Their
+  route planning and team score system remain in the arena.
+- LAN snapshots include velocity, ground state, sprint, readiness, inspection,
+  action/reach event counters, and the actual reload duration. Playback is
+  visual-only; no bone transforms are sent and it cannot change host-owned
+  health/ammunition. This revision changes the LAN protocol: use the same V2
+  build on both devices. Guest-controlled door interaction/synchronization
+  remains outside this prototype (the host's Reach visual is replicated).
+- Mobile joystick radius is 86 rather than 62 UI units. A touch starting on
+  the fixed action button continues the held action while dragging to look;
+  release anywhere ends it. Reload progress replaces the central reticle with
+  a circular countdown, and injury feedback is a wider, stronger edge vignette.
+- The supplied Postgres Game artwork is used as the application icon, Android
+  launcher icon, and padded adaptive icon layers. Package identity and signing
+  remain unchanged. Physical-device rendering/FPS and launcher mask appearance
+  still require confirmation.
+- The Android workflow runs the expanded offline arena smoke test and the
+  independent two-process LAN test (`bash tools/run_listen_smoke.sh`).

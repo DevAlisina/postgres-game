@@ -1,8 +1,12 @@
 extends Control
 
 var player: CharacterBody3D
+var reload_mix := 0.0
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if is_instance_valid(player):
+		var target := 1.0 if player.avatar.reload_left > 0.0 else 0.0
+		reload_mix = move_toward(reload_mix, target, delta * 9.0)
 	queue_redraw()
 
 func _draw() -> void:
@@ -27,15 +31,11 @@ func _draw() -> void:
 	var a = player.avatar
 	draw_string(ThemeDB.fallback_font, slot.position + Vector2(12,19), "R03", HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
 	draw_string(ThemeDB.fallback_font, slot.position + Vector2(62,19), "%d / %d     MAG %d / %d" % [a.rounds,a.CAPACITY,a.mags,a.MAX_MAGS], HORIZONTAL_ALIGNMENT_LEFT,-1,15)
-	if a.reload_left <= 0:
-		var icon := slot.position + Vector2(12,28)
-		var shape := PackedVector2Array()
-		for vertex in [Vector2(0,0),Vector2(29,0),Vector2(31,-2),Vector2(67,-2),Vector2(67,0),Vector2(82,0),Vector2(82,2),Vector2(51,3),Vector2(48,11),Vector2(42,10),Vector2(42,4),Vector2(31,4),Vector2(27,10),Vector2(24,9),Vector2(25,4),Vector2(0,7)]:
-			shape.append(icon+vertex)
-		draw_colored_polygon(shape,Color("#a6c8cd"))
-	if a.reload_left > 0:
-		draw_string(ThemeDB.fallback_font, slot.position + Vector2(12,39), "Reload  %.1f s" % a.reload_left,HORIZONTAL_ALIGNMENT_LEFT,-1,13)
-		draw_rect(Rect2(slot.position + Vector2(0,44),Vector2(slot.size.x*(1-a.reload_left/a.reload_duration),3)),Color("#75d6cf"))
+	var icon := slot.position + Vector2(12,28)
+	var shape := PackedVector2Array()
+	for vertex in [Vector2(0,0),Vector2(29,0),Vector2(31,-2),Vector2(67,-2),Vector2(67,0),Vector2(82,0),Vector2(82,2),Vector2(51,3),Vector2(48,11),Vector2(42,10),Vector2(42,4),Vector2(31,4),Vector2(27,10),Vector2(24,9),Vector2(25,4),Vector2(0,7)]:
+		shape.append(icon+vertex)
+	draw_colored_polygon(shape,Color("#a6c8cd"))
 	var jump: Vector2 = player.jump_center()
 	draw_circle(jump, player.ACTION_RADIUS, Color("#13202bd9"))
 	draw_arc(jump,player.ACTION_RADIUS,0,TAU,48,Color("#b4c5ce"),2,true)
@@ -63,12 +63,23 @@ func _draw() -> void:
 	draw_line(equipment_center + Vector2(0,1), equipment_center + Vector2(0,14), Color.WHITE, 1.6, true)
 	draw_string(ThemeDB.fallback_font, equipment_center + Vector2(-45,55),
 		"Close" if active else "Inspect", HORIZONTAL_ALIGNMENT_CENTER, 90, 13, Color.WHITE)
-	var kick: float = player.avatar.spread_pixels()
-	if player.avatar.ready_weight > 0.01:
-		var ink := Color(1, 1, 1, player.avatar.ready_weight * 0.72)
-		for axis in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
-			draw_line(center + axis * (5 + kick), center + axis * (9 + kick), ink, 1.5, true)
-	draw_circle(center, 2.0, Color(1.0, 1.0, 1.0, 0.8), true, -1.0, true)
+	if reload_mix > 0.0:
+		var progress := clampf(1.0 - a.reload_left / maxf(a.reload_duration, 0.001), 0.0, 1.0)
+		draw_circle(center, 23.0, Color(0.04, 0.08, 0.10, reload_mix * 0.65), true, -1.0, true)
+		draw_arc(center, 23.0, 0.0, TAU, 64, Color(1, 1, 1, reload_mix * 0.24), 3.0, true)
+		if progress > 0.0:
+			draw_arc(center, 23.0, -PI / 2.0, -PI / 2.0 + TAU * progress, 64, Color(0.459, 0.839, 0.812, reload_mix), 3.0, true)
+		var font := ThemeDB.fallback_font
+		var label := "%.1f" % a.reload_left
+		var baseline := (font.get_ascent(15) - font.get_descent(15)) * 0.5
+		draw_string(font, center + Vector2(-23, baseline), label, HORIZONTAL_ALIGNMENT_CENTER, 46, 15, Color(1, 1, 1, reload_mix))
+	if reload_mix < 1.0:
+		var kick: float = a.spread_pixels()
+		if a.ready_weight > 0.01:
+			var ink := Color(1, 1, 1, a.ready_weight * 0.72 * (1.0 - reload_mix))
+			for axis in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+				draw_line(center + axis * (5 + kick), center + axis * (9 + kick), ink, 1.5, true)
+		draw_circle(center, 2.0, Color(1.0, 1.0, 1.0, 0.8 * (1.0 - reload_mix)), true, -1.0, true)
 	if is_instance_valid(player.focused_door):
 		var rect: Rect2 = player.interaction_rect()
 		draw_rect(rect, Color(0.05, 0.08, 0.09, 0.9))
@@ -79,14 +90,14 @@ func _draw() -> void:
 		draw_string(ThemeDB.fallback_font, rect.position + Vector2(0, 35),
 			action, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 16, Color.WHITE)
 	if player.move_finger != -1:
-		draw_circle(player.stick_origin, 62.0, Color(0.04, 0.08, 0.1, 0.62), true, -1.0, true)
-		draw_arc(player.stick_origin, 62.0, 0, TAU, 48, Color(1, 1, 1, 0.55), 2.0, true)
+		draw_circle(player.stick_origin, player.STICK_RADIUS, Color(0.04, 0.08, 0.1, 0.62), true, -1.0, true)
+		draw_arc(player.stick_origin, player.STICK_RADIUS, 0, TAU, 48, Color(1, 1, 1, 0.55), 2.0, true)
 		var sprint_color := Color("#d5b573") if player.sprinting else Color(1, 1, 1, 0.64)
 		# Forward sprint activation arc; the ring does not consume touches.
 		var angle := acos(player.RUN_FORWARD_CONE)
 		draw_arc(player.stick_origin, player.STICK_RADIUS * player.RUN_ENTER,
 			-PI / 2.0 - angle, -PI / 2.0 + angle, 24, sprint_color, 2.0, true)
-		draw_circle(player.stick_origin + player.stick_offset, 20.0, sprint_color, true, -1.0, true)
+		draw_circle(player.stick_origin + player.stick_offset, player.STICK_RADIUS * 0.32, sprint_color, true, -1.0, true)
 	if OS.has_feature("mobile") or player.touch_seen:
 		if not player.touch_seen:
 			hint(screen, "Left drag: walk / outer forward: run    /    Right drag: look")
@@ -94,13 +105,24 @@ func _draw() -> void:
 		hint(screen, "Click to look    /    WASD walk / Shift + W run    /    Esc settings")
 
 	if player.damage_flash > 0:
+		# One radial vignette mesh, scaled with the viewport; centre stays clear.
 		var strength: float = player.damage_flash
-		# Stylized, non-graphic screen-edge pulse, fading toward the centre.
-		for i in range(16):
-			var t := float(i) / 16.0
-			var inset := t * 48.0
-			var ink := Color(0.9, 0.12, 0.18, strength * (1.0 - t) * 0.065)
-			draw_rect(Rect2(Vector2(inset, inset), screen - Vector2.ONE * inset * 2.0), ink, false, 7.0)
+		var inner := screen * 0.34
+		var outer := screen * 0.5
+		var vertices := PackedVector2Array()
+		var colors := PackedColorArray()
+		var indices := PackedInt32Array()
+		for i in range(65):
+			var direction := Vector2.RIGHT.rotated(TAU * float(i) / 64.0)
+			var edge := direction / maxf(absf(direction.x), absf(direction.y))
+			vertices.append(center + direction * inner)
+			vertices.append(center + edge * outer)
+			colors.append(Color(0.84, 0.025, 0.06, 0.0))
+			colors.append(Color(0.84, 0.025, 0.06, strength * 0.82))
+			if i < 64:
+				var k := i * 2
+				indices.append_array(PackedInt32Array([k, k+1, k+2, k+1, k+3, k+2]))
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), indices, vertices, colors)
 
 func hint(screen: Vector2, message: String) -> void:
 	var font := ThemeDB.fallback_font

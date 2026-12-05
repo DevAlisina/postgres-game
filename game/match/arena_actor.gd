@@ -1,6 +1,23 @@
 extends CharacterBody3D
-## Lightweight third-person arena participant. No first-person IK, camera or audio pools.
-const MODEL = preload("res://game/character/explorer_low.glb")
+## Lightweight third-person arena participant using the shared Explorer pose controller.
+const Explorer = preload("res://game/character/explorer.gd")
+const EquipmentPreview = preload("res://game/equipment/equipment_preview.gd")
+const ACTION_AUDIO = preload("res://game/audio/r03-shot.wav")
+var avatar := Explorer.new()
+var equipment := EquipmentPreview.new()
+var visual_audio := AudioStreamPlayer3D.new()
+var snapshot_velocity := Vector3.ZERO
+var snapshot_grounded := true
+var visual_ready := false
+var inspect_pose := false
+var snapshot_reaching := false
+var reach_event := 0
+var seen_reach_event := -1
+var pulse_event := 0
+var seen_pulse_event := -1
+var visual_hold := 0.0
+var reload_duration := 0.0
+var was_alive := true
 var team := 0
 var health := 100
 var participant_id := 0
@@ -42,16 +59,18 @@ func _ready() -> void:
 	collider.position.y = 0.875
 	add_child(collider)
 	floor_snap_length = 0.35
-	model = MODEL.instantiate()
-	model.scale = Vector3.ONE * (1.78 / 7.6796875)
-	model.rotation.y = PI
-	add_child(model)
-	for mesh in model.find_children("*", "MeshInstance3D", true, false):
-		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	animator = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
-	for clip in ["Idle", "Walk", "Run"]:
-		animator.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-	animator.play("Idle")
+	avatar.third_person = true
+	avatar.quality = 0
+	add_child(avatar)
+	model = avatar.model
+	animator = avatar.animator
+	equipment.third_person = true
+	avatar.equipment_anchor.add_child(equipment)
+	visual_audio.stream = ACTION_AUDIO
+	visual_audio.max_distance = 28.0
+	visual_audio.volume_db = -19.0
+	visual_audio.max_polyphony = 2
+	add_child(visual_audio)
 	marker.text = "BLUE" if team == 0 else "RED"
 	marker.modulate = Color("#68bcff") if team == 0 else Color("#ff777c")
 	marker.position.y = 2.02
@@ -81,25 +100,72 @@ func _ready() -> void:
 	orb.rings = 4
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = marker.modulate
+	material.albedo_color = Color("#ffcc69")
 	orb.material = material
 	indicator.mesh = orb
-	indicator.position = Vector3(0.24, 1.30, -0.32)
+	indicator.position = Vector3.ZERO
 	indicator.hide()
 	add_child(indicator)
 	target_position = position
 	visual_position = position
+	if not replica: seen_pulse_event = 0
+
+func note_pulse() -> void:
+	pulse_event += 1
+	visual_hold = 0.28
+	flash = 0.12
 
 func animate(delta: float) -> void:
-	visible = health > 0
-	collision_layer = 4 if health > 0 else 0
-	var speed := Vector2(velocity.x, velocity.z).length()
+	var alive := health > 0
+	visible = alive
+	collision_layer = 4 if alive else 0
+	animator.active = alive
+	if not alive:
+		if was_alive:
+			avatar.carry_pose.set_carry_active(false)
+			avatar.reset_equipment_motion()
+			indicator.hide()
+		was_alive = false
+		seen_pulse_event = pulse_event
+		seen_reach_event = reach_event
+		return
+	if not was_alive:
+		avatar.reaching = false
+		avatar.update_carry_pose()
+		avatar.reset_equipment_motion()
+		was_alive = true
+	# Snapshots use explicit motion state rather than estimating velocity from
+	# interpolation, which also avoids playing a walk cycle after a teleport.
+	var world_velocity := snapshot_velocity if replica else get_real_velocity()
+	var local_velocity := global_basis.inverse() * world_velocity
+	var grounded := snapshot_grounded if replica else is_on_floor()
+	visual_hold = maxf(0.0, visual_hold - delta)
+	if seen_reach_event < 0:
+		seen_reach_event = reach_event
+		if snapshot_reaching: avatar.reach_for(null)
+	elif reach_event != seen_reach_event:
+		seen_reach_event = reach_event
+		avatar.reach_for(null)
+	if seen_pulse_event < 0:
+		seen_pulse_event = pulse_event
+	elif pulse_event != seen_pulse_event:
+		seen_pulse_event = pulse_event
+		avatar.visual_pulse()
+		visual_hold = 0.28
+		flash = 0.12
+		if DisplayServer.get_name() != "headless":
+			visual_audio.global_position = equipment.visual_effect_position()
+			visual_audio.play()
+	avatar.replica_ready = (visual_ready or visual_hold > 0.0) and not inspect_pose
+	avatar.replica_inspecting = inspect_pose
+	avatar.reload_left = reload_left
+	avatar.reload_duration = reload_duration
+	avatar.pose(delta, local_velocity, grounded, run)
+	# The first-person camera preview becomes a held third-person pose.
+	equipment.visible = not avatar.reaching
+	equipment.pose_magazine(reload_left, reload_duration)
+	flash = maxf(0.0, flash - delta)
+	indicator.global_position = equipment.visual_effect_position()
+	indicator.visible = flash > 0.0 and equipment.visible
 	if replica:
-		speed = Vector2(position.x - visual_position.x, position.z - visual_position.z).length() / maxf(delta, 0.001)
-	visual_position = position
-	var clip := "Idle" if speed < 0.15 else ("Run" if speed > 2.1 else "Walk")
-	if animator.current_animation != clip:
-		animator.play(clip, 0.15)
-	animator.speed_scale = 1.0 if clip == "Idle" else clampf(speed / (2.8 if clip == "Run" else 1.22), 0.25, 1.8)
-	flash = maxf(0, flash - delta)
-	indicator.visible = flash > 0
+		reload_left = maxf(0.0, reload_left - delta)

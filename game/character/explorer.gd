@@ -1,5 +1,5 @@
 extends Node3D
-## Local first-person avatar backed by the complete, skinned V08 game meshes.
+## Shared first/third-person avatar backed by the complete, skinned V08 game meshes.
 ## Only the selected quality tier is instantiated. All tiers share rig/clip names.
 const MODEL_PATHS := [
 	"res://game/character/explorer_low.glb",
@@ -11,6 +11,14 @@ const MODEL_SCALE := 1.78 / 7.6796875
 const WALK_REFERENCE := 1.22 # m/s implied by the authored stance path at 1x
 const RUN_REFERENCE := 2.80
 var quality := 1
+# Remote visuals consume the authoritative state. They never advance gameplay counters.
+var third_person := false
+var replica_ready := false
+var replica_inspecting := false
+var inspection_weight := 0.0
+var visual_pulse_serial := 0
+var reach_serial := 0
+static var tuned_libraries: Dictionary = {}
 var model: Node3D
 var skeleton: Skeleton3D
 const CARRY_POSITION := Vector3(0.025, 1.31, -0.255)
@@ -112,13 +120,17 @@ func set_quality(value: int) -> void:
 	add_child(model)
 	# Retain the real complete head geometry for shadows and other character use;
 	# never draw it into the eyes of the local player.
-	head_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-	var original := body_mesh.mesh.surface_get_material(0) as StandardMaterial3D
-	fast_material.shader = FirstPersonShader
-	fast_material.set_shader_parameter("albedo_atlas", original.albedo_texture)
-	for parameter in light_parameters:
-		fast_material.set_shader_parameter(parameter, light_parameters[parameter])
-	set_fast_lighting(fast_lighting)
+	if third_person:
+		for mesh in model.find_children("*", "MeshInstance3D", true, false):
+			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	else:
+		head_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		var original := body_mesh.mesh.surface_get_material(0) as StandardMaterial3D
+		fast_material.shader = FirstPersonShader
+		fast_material.set_shader_parameter("albedo_atlas", original.albedo_texture)
+		for parameter in light_parameters:
+			fast_material.set_shader_parameter(parameter, light_parameters[parameter])
+		set_fast_lighting(fast_lighting)
 	tune_sprint_arms()
 	animator.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
 	skeleton.modifier_callback_mode_process = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_PHYSICS
@@ -145,6 +157,14 @@ func trigger_shot() -> void:
 		return
 	rounds -= 1
 	ready_hold = READY_HOLD_TIME
+	visual_pulse_serial += 1
+	visual_pulse()
+	preview_pulse.emit()
+	if rounds == 0:
+		start_reload()
+
+# Shared cosmetic response, with no gameplay or physics query.
+func visual_pulse() -> void:
 	# Sharp backward/upward impulse with slight per-shot horizontal and roll variance.
 	recoil_pos += Vector3(0, 0.004, 0.012)
 	recoil_rot.z += 1.2
@@ -158,23 +178,14 @@ func trigger_shot() -> void:
 		randf_range(-28.0, 28.0),
 		randf_range(115.0, 155.0)
 	)
-	preview_pulse.emit()
-	if rounds == 0:
-		start_reload()
+
 
 func advance_fire_preview(delta: float) -> void:
 	if not carrying_equipment or reaching:
 		preview_time = -1.0
 		fire_cooldown = 0.0
 		ready_hold = 0.0
-		ready_weight = 0.0
-		recoil_pos = Vector3.ZERO
-		recoil_pos_vel = Vector3.ZERO
-		recoil_rot = Vector3.ZERO
-		recoil_rot_vel = Vector3.ZERO
-		equipment_anchor.position = CARRY_POSITION
-		equipment_anchor.rotation_degrees = CARRY_ROTATION
-		carry_pose.sync_wrist_targets()
+		reset_equipment_motion()
 		return
 
 	if preview_time >= 0.0:
@@ -197,7 +208,21 @@ func advance_fire_preview(delta: float) -> void:
 		if not fire_preview_held and ready_hold <= 0.0:
 			preview_time = -1.0
 
-	var target_ready := 1.0 if preview_time >= 0.0 else 0.0
+	advance_equipment_motion(delta, preview_time >= 0.0)
+
+func reset_equipment_motion() -> void:
+	ready_weight = 0.0
+	recoil_pos = Vector3.ZERO
+	recoil_pos_vel = Vector3.ZERO
+	recoil_rot = Vector3.ZERO
+	recoil_rot_vel = Vector3.ZERO
+	equipment_anchor.position = CARRY_POSITION
+	equipment_anchor.rotation_degrees = CARRY_ROTATION
+	if is_instance_valid(carry_pose):
+		carry_pose.sync_wrist_targets()
+
+func advance_equipment_motion(delta: float, ready: bool) -> void:
+	var target_ready := 1.0 if ready else 0.0
 	ready_weight = lerpf(ready_weight, target_ready, 1.0 - exp(-18.0 * delta))
 
 	# Damped harmonic spring for weapon recoil recovery.
@@ -229,6 +254,7 @@ func reach_for(_target: Node3D) -> void:
 	if not is_instance_valid(animator):
 		return
 	reaching = true
+	reach_serial += 1
 	update_carry_pose()
 	active_clip = "Reach"
 	playback_rate = 1.0
@@ -243,18 +269,30 @@ func pose(delta: float, local_velocity: Vector3, grounded: bool, sprinting: bool
 	stride += delta * lerpf(6, 12, stride_weight)
 	jump_weight = lerpf(jump_weight, 0.0 if grounded else 1.0, 1-exp(-12*delta))
 	carry_pose.airborne = jump_weight
-	if reload_left > 0:
-		reload_left = maxf(0, reload_left-delta)
-		if reload_left == 0:
-			mags -= 1
-			rounds = CAPACITY
-			if fire_preview_held:
-				play_fire_preview()
-	advance_fire_preview(delta)
+	if third_person:
+		if carrying_equipment and not reaching:
+			advance_equipment_motion(delta, replica_ready and reload_left <= 0)
+		else:
+			reset_equipment_motion()
+	else:
+		if reload_left > 0:
+			reload_left = maxf(0, reload_left-delta)
+			if reload_left == 0:
+				mags -= 1
+				rounds = CAPACITY
+				if fire_preview_held:
+					play_fire_preview()
+		advance_fire_preview(delta)
 	if carrying_equipment and not reaching:
-		var tilt := sin(PI * reload_left / reload_duration) if reload_left > 0 else 0.0
+		var tilt := sin(PI * clampf(reload_left / maxf(reload_duration, 0.001), 0.0, 1.0)) if reload_left > 0 else 0.0
 		equipment_anchor.position += Vector3(sin(stride)*0.009*stride_weight, -0.055*jump_weight - 0.065*tilt + cos(2*stride)*0.007*stride_weight, 0)
 		equipment_anchor.rotation_degrees += Vector3(0, 12*tilt, -9*jump_weight - 23*tilt)
+		if third_person:
+			# The first-person inspection is a camera-only preview; show a held
+			# inspection pose instead, preserving the shared hand constraints.
+			inspection_weight = lerpf(inspection_weight, 1.0 if replica_inspecting else 0.0, 1.0 - exp(-10.0 * delta))
+			equipment_anchor.position += Vector3(0, 0.06, 0.035) * inspection_weight
+			equipment_anchor.rotation_degrees += Vector3(0, 12, -12) * inspection_weight
 		carry_pose.sync_wrist_targets()
 	var speed := Vector2(local_velocity.x, local_velocity.z).length()
 	if reaching:
@@ -316,6 +354,10 @@ func update_lighting(environment: Environment, moon: DirectionalLight3D, lights:
 # Preserve the source gait and finger articulation. Raise the advancing upper
 # arm into the new horizontal-FOV eye camera, with no shift at the rear swing.
 func tune_sprint_arms() -> void:
+	if tuned_libraries.has(quality):
+		animator.remove_animation_library("")
+		animator.add_animation_library("", tuned_libraries[quality])
+		return
 	var library := animator.get_animation_library("").duplicate() as AnimationLibrary
 	var run := animator.get_animation("Run").duplicate() as Animation
 	for side in ["L", "R"]:
@@ -335,5 +377,6 @@ func tune_sprint_arms() -> void:
 					run.track_set_key_value(track, key, Quaternion(axis, deg_to_rad(angle) * advance) * rotation)
 	library.remove_animation("Run")
 	library.add_animation("Run", run)
+	tuned_libraries[quality] = library
 	animator.remove_animation_library("")
 	animator.add_animation_library("", library)

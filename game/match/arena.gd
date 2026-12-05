@@ -207,7 +207,7 @@ func accept_player(team: int) -> void:
 	status = "Connected · " + ("Blue" if team == 0 else "Red")
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
-func receive_input(move: Vector2, yaw: float, pitch: float, running: bool, pressed: bool, jump_id: int, reload_id: int) -> void:
+func receive_input(move: Vector2, yaw: float, pitch: float, running: bool, pressed: bool, jump_id: int, reload_id: int, inspecting: bool) -> void:
 	if mode != "host": return
 	var id := multiplayer.get_remote_sender_id()
 	if not actors.has(id) or actors[id].bot: return
@@ -218,7 +218,8 @@ func receive_input(move: Vector2, yaw: float, pitch: float, running: bool, press
 	unit.rotation.y = wrapf(yaw, -PI, PI)
 	unit.pitch = clampf(pitch, -1.45, 1.45)
 	unit.run = running and unit.movement.y < -0.1
-	unit.action = pressed
+	unit.inspect_pose = inspecting
+	unit.action = pressed and not inspecting
 	if jump_id != unit.last_jump:
 		unit.jump = true
 		unit.last_jump = jump_id
@@ -231,7 +232,7 @@ func client_input(move: Vector2, running: bool, pressed: bool, jumped: bool) -> 
 	if jumped: jump_serial += 1
 	input_frame += 1
 	if input_frame % 3 == 0 or jumped:
-		receive_input.rpc_id(1, move, player.rotation.y, player.view_pitch, running, pressed, jump_serial, reload_serial)
+		receive_input.rpc_id(1, move, player.rotation.y, player.view_pitch, running, pressed, jump_serial, reload_serial, player.equipment.inspecting)
 
 func client_reload() -> void:
 	reload_serial += 1
@@ -251,6 +252,11 @@ func _physics_process(delta: float) -> void:
 				unit.rounds = 30
 				unit.mags = 4
 				unit.reload_left = 0
+				unit.reload_duration = 0
+				unit.visual_ready = false
+				unit.visual_hold = 0.0
+				unit.inspect_pose = false
+				unit.flash = 0.0
 				unit.path.clear()
 				unit.movement = Vector2.ZERO
 				unit.action = false
@@ -281,6 +287,13 @@ func _physics_process(delta: float) -> void:
 			broadcast()
 
 func bot_step(unit: Node, delta: float) -> void:
+	advance_reload(unit, delta)
+	unit.run = true
+	unit.visual_ready = false
+	# NPC timing remains the existing staggered arena decision cadence.
+	if unit.rounds == 0 and unit.reload_left <= 0:
+		unit.mags = maxi(unit.mags, 1)
+		start_unit_reload(unit)
 	unit.decision_left -= delta
 	unit.action_left -= delta
 	if unit.decision_left <= 0:
@@ -309,8 +322,9 @@ func bot_step(unit: Node, delta: float) -> void:
 	if unit.action_left <= 0:
 		unit.action_left = randf_range(0.7, 1.3)
 		var target := closest_opponent(unit)
-		if is_instance_valid(target) and unit.position.distance_to(target.position) < 14.0 and clear_view(unit, target):
-			unit.flash = 0.15
+		if unit.reload_left <= 0 and unit.rounds > 0 and is_instance_valid(target) and unit.position.distance_to(target.position) < 14.0 and clear_view(unit, target):
+			unit.rounds -= 1
+			unit.note_pulse()
 			if randf() < 0.62:
 				damage(target, 8, unit.team)
 			wish = Vector3.ZERO
@@ -361,24 +375,33 @@ func remote_step(unit: Node, delta: float) -> void:
 	move_unit(unit, wish * (3.6 if unit.run else 1.65), delta, unit.jump)
 	unit.jump = false
 	unit.action_left = maxf(0, unit.action_left - delta)
-	if unit.reload_left > 0:
-		unit.reload_left = maxf(0, unit.reload_left - delta)
-		if unit.reload_left == 0:
-			unit.rounds = 30
-			unit.mags -= 1
-	elif unit.mags > 0 and (unit.rounds == 0 or (unit.reload and unit.rounds < 30)):
-		unit.reload_left = 2.4
+	advance_reload(unit, delta)
+	if unit.reload_left <= 0 and unit.mags > 0 and not unit.inspect_pose and (unit.rounds == 0 or (unit.reload and unit.rounds < 30)):
+		start_unit_reload(unit)
 	unit.reload = false
+	unit.visual_ready = unit.action and unit.reload_left <= 0 and not unit.inspect_pose
 	if unit.action and unit.action_left <= 0 and unit.rounds > 0 and unit.reload_left == 0:
 		unit.action_left = 0.1
 		unit.rounds -= 1
-		unit.flash = 0.12
+		unit.note_pulse()
 		var direction := -Basis(Vector3.UP, unit.rotation.y).z
 		direction = direction * cos(unit.pitch) + Vector3.UP * sin(unit.pitch)
 		var origin: Vector3 = unit.global_position + Vector3.UP * 1.6
 		var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * 60, 5, [unit.get_rid()])
 		var hit := get_world_3d().direct_space_state.intersect_ray(query)
 		if not hit.is_empty(): damage(hit.collider, 12, unit.team)
+
+func start_unit_reload(unit: Node) -> void:
+	unit.reload_duration = 3.0 if unit.rounds == 0 else 2.4
+	unit.reload_left = unit.reload_duration
+	unit.visual_ready = false
+
+func advance_reload(unit: Node, delta: float) -> void:
+	if unit.reload_left > 0.0:
+		unit.reload_left = maxf(0.0, unit.reload_left - delta)
+		if unit.reload_left == 0.0:
+			unit.rounds = 30
+			unit.mags = maxi(0, unit.mags - 1)
 
 func local_pulse(contact: Dictionary) -> void:
 	if mode == "client" or player.health <= 0 or local_tag_cooldown > 0: return
@@ -402,10 +425,18 @@ func damage(target: Node, amount: int, team: int) -> void:
 
 func broadcast() -> void:
 	snapshot_serial += 1
-	var states: Array = [[1, local_team, false, player.position, player.rotation.y, player.health, player.avatar.rounds, player.avatar.mags, player.avatar.reload_left, 0.0]]
+	var states: Array = [[1, local_team, false, player.position, player.rotation.y, player.health,
+		player.avatar.rounds, player.avatar.mags, player.avatar.reload_left, 0.0,
+		player.avatar.reload_duration, player.get_real_velocity(), player.is_on_floor(),
+		player.sprinting, player.avatar.preview_time >= 0.0, player.avatar.visual_pulse_serial,
+		player.equipment.inspecting, player.avatar.reach_serial, player.avatar.reaching]]
 	for id in actors:
 		var unit: Node = actors[id]
-		states.append([id, unit.team, unit.bot, unit.position, unit.rotation.y, unit.health, unit.rounds, unit.mags, unit.reload_left, unit.flash])
+		states.append([id, unit.team, unit.bot, unit.position, unit.rotation.y, unit.health,
+			unit.rounds, unit.mags, unit.reload_left, unit.flash, unit.reload_duration,
+			unit.get_real_velocity(), unit.is_on_floor(), unit.run,
+			unit.visual_ready or unit.visual_hold > 0.0, unit.pulse_event, unit.inspect_pose,
+			unit.reach_event, unit.avatar.reaching])
 	if not multiplayer.get_peers().is_empty():
 		snapshot.rpc(snapshot_serial, states, scores, counts)
 
@@ -417,6 +448,7 @@ func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array) -> vo
 	counts = bot_counts
 	var seen := {}
 	for state in states:
+		if state.size() != 19: continue # v2 protocol; all devices use the same build.
 		var id: int = state[0]
 		if id == multiplayer.get_unique_id():
 			if player.health > state[5]: player.take_damage(player.health - state[5])
@@ -434,7 +466,7 @@ func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array) -> vo
 			player.avatar.rounds = state[6]
 			player.avatar.mags = state[7]
 			if state[8] > 0:
-				player.avatar.reload_duration = 2.4
+				player.avatar.reload_duration = maxf(float(state[10]), 0.001)
 				player.avatar.reload_left = state[8]
 			elif player.avatar.reload_left > 0:
 				player.avatar.reload_left = 0
@@ -449,6 +481,17 @@ func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array) -> vo
 		unit.target_position = state[3]
 		unit.target_yaw = state[4]
 		unit.health = state[5]
-		unit.flash = state[9]
+		unit.rounds = state[6]
+		unit.mags = state[7]
+		unit.reload_left = state[8]
+		unit.reload_duration = state[10]
+		unit.snapshot_velocity = state[11]
+		unit.snapshot_grounded = state[12]
+		unit.run = state[13]
+		unit.visual_ready = state[14]
+		unit.pulse_event = state[15]
+		unit.inspect_pose = state[16]
+		unit.reach_event = state[17]
+		unit.snapshot_reaching = state[18]
 	for id in actors.keys():
 		if not seen.has(id): remove_actor(id)
