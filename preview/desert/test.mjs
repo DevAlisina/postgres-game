@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {HALF,WATER,ROAD_Z,BRIDGE,SPAWN,height,deckHeight,wet,canOccupy,newDrive,driveStep,wrap} from './world.mjs';
+import {HALF,WATER,ROAD_Z,BRIDGE,SPAWN,height,deckHeight,wet,asphaltDistance,townStreets,forestDensity,canOccupy,newDrive,driveStep,wrap} from './world.mjs';
 const sim=(s,t,r,seconds,boxes=[],dt=1/60)=>{for(let i=0;i<Math.round(seconds/dt);i++)driveStep(s,t,r,dt,boxes);return s};
 const near=(a,b,e=1e-5)=>assert(Math.abs(a-b)<e,`${a} != ${b}`);
 assert.equal(HALF*2,240);
@@ -7,6 +7,16 @@ assert(height(50,12)<WATER);
 assert.equal(deckHeight(50,12),BRIDGE.y);
 assert.equal(wet(50,12),false);
 assert.equal(wet(50,20),true);
+assert(height(-102,39)<WATER,'This dry valley is below the lake surface elevation');
+assert(!wet(-102,39),'Dry low ground outside the lake must remain traversable');
+assert(townStreets.length===6);
+for(const [a,b] of townStreets){
+ const yaw=Math.atan2(a[0]-b[0],a[1]-b[1]);
+ for(let i=0;i<=100;i++){const t=i/100,x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t;
+   assert(asphaltDistance(x,z)<1e-7);assert(canOccupy(x,z,yaw,[]));
+ }
+}
+assert(forestDensity(-115,-110)>forestDensity(-62,12));
 assert(canOccupy(SPAWN.x,SPAWN.z,SPAWN.yaw,[]));
 let s=newDrive();sim(s,0,1,2);near(s.x,SPAWN.x);near(s.z,SPAWN.z);assert(wrap(s.yaw-SPAWN.yaw)<-.8);assert(s.left>0&&s.right<0);
 s=newDrive();sim(s,1,0,1);assert(s.speed>1&&s.speed<3);assert(s.x>SPAWN.x&&s.x<SPAWN.x+2);

@@ -26,15 +26,34 @@ export function deckHeight(x,z){
   if(inBridge(x,z)) return Math.max(height(x,z),BRIDGE.y);
   return height(x,z);
 }
+// Main avenue remains connected to the bridge. Side streets define town blocks.
+export const townStreets=[
+ [[-102,-77],[-102,83]],
+ [[-62,-77],[-62,83]],
+ [[-22,-77],[-22,83]],
+ [[-110,-42],[-14,-42]],
+ [[-110,56],[-14,56]],
+ [[105,-70],[105,70]]
+];
 export const dirtPaths=[
-  [[-102,12],[-96,-10],[-90,-34],[-76,-53],[-48,-56],[-22,-79],[14,-96],[57,-91],[100,-71]],
-  [[-42,12],[-48,35],[-67,51],[-69,78],[-35,99],[6,96],[38,75],[77,67],[103,47],[105,12]],
-  [[-90,-34],[-56,-27],[-23,-25],[0,-42],[28,-54],[61,-52],[83,-34],[103,-14],[105,12]]
+ [[-102,-77],[-86,-93],[-44,-104],[8,-96],[45,-88],[88,-86],[105,-70]],
+ [[-102,83],[-83,100],[-35,106],[6,96],[38,86],[77,83],[105,70]],
+ [[-22,-77],[8,-69],[27,-58],[61,-58],[86,-46],[105,-38]],
+ [[-22,83],[0,71],[23,65],[48,62],[78,55],[105,45]]
 ];
 export function distanceToSegment(x,z,a,b){const dx=b[0]-a[0],dz=b[1]-a[1];const t=clamp(((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz),0,1);return Math.hypot(x-a[0]-dx*t,z-a[1]-dz*t)}
-export function pathDistance(x,z){let d=Infinity;for(const p of dirtPaths)for(let i=1;i<p.length;i++)d=Math.min(d,distanceToSegment(x,z,p[i-1],p[i]));return d}
-export function isRoad(x,z){return Math.abs(z-ROAD_Z)<5 || pathDistance(x,z)<3.3}
-export function wet(x,z){return !inBridge(x,z)&&height(x,z)<WATER+.13}
+function networkDistance(x,z,paths){let d=Infinity;for(const p of paths)for(let i=1;i<p.length;i++)d=Math.min(d,distanceToSegment(x,z,p[i-1],p[i]));return d}
+export function pathDistance(x,z){return networkDistance(x,z,dirtPaths)}
+export function asphaltDistance(x,z){return Math.min(Math.abs(z-ROAD_Z),networkDistance(x,z,townStreets))}
+export function isRoad(x,z){return asphaltDistance(x,z)<5.4||pathDistance(x,z)<3.6}
+export function forestDensity(x,z){
+ const edge=smooth(60,111,Math.max(Math.abs(x),Math.abs(z)));
+ const bank=1-smooth(1.10,1.65,lakeRadius(x,z));
+ const groves=.5+.5*Math.sin(x*.049+z*.021)*Math.cos(z*.052-x*.018);
+ return clamp(.23+edge*.53+bank*.34+groves*.24,0,1);
+}
+export function lakeWater(x,z){return Math.hypot((x-50)/36,(z-12)/29)<1&&height(x,z)<WATER+.13}
+export function wet(x,z){return !inBridge(x,z)&&lakeWater(x,z)}
 export function canOccupy(x,z,yaw,boxes){
   // Several footprint samples, using the same terrain and obstacles as rendering.
   const c=Math.cos(yaw),s=Math.sin(yaw);
@@ -58,7 +77,7 @@ export function newDrive(){return {...SPAWN,speed:0,turn:0,distance:0,left:0,rig
 export function driveStep(state,throttle,steer,dt,boxes=[]){
   dt=clamp(dt,0,.05);
   throttle=clamp(throttle,-1,1);steer=clamp(steer,-1,1);
-  const road=Math.abs(state.z-ROAD_Z)<4.7;
+  const road=asphaltDistance(state.x,state.z)<4.7;
   const target=throttle*(throttle>=0?(road?9.0:6.5):3.2);
   const slowing=Math.abs(target)<Math.abs(state.speed)||target*state.speed<0;
   state.speed=moveToward(state.speed,target,(slowing?4.8:2.2)*dt);

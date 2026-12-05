@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {HALF,ROAD_Z,BRIDGE,WATER,SPAWN,clamp,damp,wrap,height,deckHeight,inBridge,dirtPaths,pathDistance,newDrive,driveStep} from './world.mjs';
+import {HALF,ROAD_Z,BRIDGE,WATER,SPAWN,clamp,damp,wrap,height,deckHeight,inBridge,dirtPaths,pathDistance,asphaltDistance,forestDensity,lakeWater,newDrive,driveStep} from './world.mjs';
 import {buildLandscape} from './landscape.mjs';
 import {loadVehicle} from './vehicle.mjs';
 
@@ -45,13 +45,14 @@ function buildOverview(){
  const cv=document.createElement('canvas');cv.width=cv.height=224;const g=cv.getContext('2d'),n=cv.width,img=g.createImageData(n,n),a=img.data;
  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
    const x=(i/n*2-1)*HALF,z=(j/n*2-1)*HALF,h=height(x,z),off=(j*n+i)*4;
-   let color=h<WATER?[76,111,111]:[112+h*4,103+h*3,79+h*2];
+   let f=forestDensity(x,z);let color=lakeWater(x,z)?[76,111,111]:[115-f*43,139-f*34,84-f*13];
    if(pathDistance(x,z)<2.8)color=[158,138,101];
-   if(Math.abs(z-ROAD_Z)<4.4&&(h>WATER||inBridge(x,z)))color=[88,90,84];
+   if(asphaltDistance(x,z)<4.4&&(!lakeWater(x,z)||inBridge(x,z)))color=[88,90,84];
    a.set([...color,255],off);
  }g.putImageData(img,0,0);
  const map=v=>(v+HALF)/(2*HALF)*n;
  for(const p of world.points){g.fillStyle=p.kind==='tower'?'#e4c698':'#b2b3a2';g.fillRect(map(p.x-p.w/2),map(p.z-p.d/2),p.w/240*n,p.d/240*n)}
+ g.fillStyle='#354f34';for(const t of world.treePoints){g.beginPath();g.arc(map(t.x),map(t.z),1.4,0,Math.PI*2);g.fill()}
  g.fillStyle='#e0decd';g.font='bold 13px system-ui';g.fillText('N',9,17);return cv;
 }
 function drawOverview(){
@@ -80,7 +81,7 @@ function updateCamera(dt){
  camera.position.copy(cameraPos);camera.lookAt(center);
 }
 function setupSky(){
- const skyMat=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{},vertexShader:`varying vec3 p; void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,fragmentShader:`varying vec3 p; void main(){vec3 n=normalize(p);float a=smoothstep(-.04,.7,n.y);vec3 col=mix(vec3(.73,.65,.52),vec3(.33,.48,.58),a);vec3 s=normalize(vec3(-.65,.52,-.37));float sun=pow(max(dot(n,s),0.),110.);col+=vec3(.27,.19,.09)*sun;gl_FragColor=vec4(col,1.);
+ const skyMat=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{},vertexShader:`varying vec3 p; void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,fragmentShader:`varying vec3 p; void main(){vec3 n=normalize(p);float a=smoothstep(-.04,.7,n.y);vec3 col=mix(vec3(.71,.77,.72),vec3(.30,.47,.64),a);vec3 s=normalize(vec3(-.65,.52,-.37));float sun=pow(max(dot(n,s),0.),110.);col+=vec3(.27,.19,.09)*sun;gl_FragColor=vec4(col,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
  }`});
@@ -96,10 +97,10 @@ function updateShadow(){
 async function boot(){
  try{
    renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
-   scene=new T.Scene();scene.background=new T.Color(0xc8b696);scene.fog=new T.FogExp2(0xc8b696,.0065);
+   scene=new T.Scene();scene.background=new T.Color(0xc4d0ca);scene.fog=new T.FogExp2(0xc4d0ca,.0048);
    camera=new T.PerspectiveCamera(62,1,.15,1000);
-   scene.add(new T.HemisphereLight(0xd3e1df,0x8a7150,2.15));
-   sun=new T.DirectionalLight(0xffe0b5,2.65);sun.position.set(-90,75,-55);scene.add(sun);setupSky();setupShadow();
+   scene.add(new T.HemisphereLight(0xcadbe4,0x74835e,1.85));
+   sun=new T.DirectionalLight(0xffebcd,2.4);sun.position.set(-90,75,-55);scene.add(sun);setupSky();setupShadow();
    world=buildLandscape(scene);overview=buildOverview();vehicle=await loadVehicle(scene);
    vehicle.update(state,view,0,true);size();updateCamera(0);updateShadow();drawOverview();status.hidden=true;
    addEventListener('resize',()=>{size();camReady=false});
@@ -108,7 +109,7 @@ async function boot(){
      const {throttle,steer}=control();driveStep(state,throttle,steer,dt,world.boxes);
      vehicle.update(state,view,dt);updateCamera(dt);updateShadow();
      world.ripple.offset.set(elapsed*.013,elapsed*.008);
-     if(elapsed-hud>.10){hud=elapsed;$('speed').textContent=String(Math.round(Math.abs(state.speed)*3.6));$('surface').textContent=(state.speed<-.15?'R · ':'')+(inBridge(state.x,state.z)?'BRIDGE':Math.abs(state.z-ROAD_Z)<4.7?'ASPHALT':pathDistance(state.x,state.z)<3?'DIRT ROAD':'SAND');drawOverview()}
+     if(elapsed-hud>.10){hud=elapsed;$('speed').textContent=String(Math.round(Math.abs(state.speed)*3.6));$('surface').textContent=(state.speed<-.15?'R · ':'')+(inBridge(state.x,state.z)?'BRIDGE':asphaltDistance(state.x,state.z)<4.7?'ASPHALT':pathDistance(state.x,state.z)<3?'DIRT ROAD':'GRASS');drawOverview()}
      renderer.render(scene,camera);
    });
  }catch(err){console.error(err);status.textContent='Could not load Dust Basin.\n'+err.message;const a=document.createElement('a');a.href='../../maps/';a.textContent='‹ Maps';a.style.color='#f1dfc0';status.append(a)}

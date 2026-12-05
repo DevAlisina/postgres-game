@@ -1,10 +1,12 @@
 # Sector 07 — Dust Basin
 
-Pages-only, original 240 × 240 unit vehicle-exploration map. The old apartment preview remains at `map-preview/` and the asset viewer/animation catalog still uses the original GLB.
+Pages-only, original 240 × 240 unit vehicle-exploration map redesigned as an overgrown concrete township. The old apartment preview remains at `map-preview/` and the asset viewer/animation catalog still uses the original GLB.
 
 - Joystick or WASD / arrow keys: forward, reverse, and steering relative to the vehicle body; no lateral translation. Acceleration, braking, turn inertia and surface-dependent speed are game-preview parameters.
 - Drag the world with a separate pointer to orbit the third-person camera, with bounded pitch. The asset's two visual pivots follow the view independently of chassis steering. View ↺ / C returns the camera behind the body; Reset / R returns to the starting position.
+- A main boulevard, six connected asphalt side streets, four dirt paths, twelve multi-storey concrete ruins with actual window openings and damaged roofs, five watchtowers, meadows and woodland clusters.
+- 182 procedural trees with tapered, textured trunks, branches and alpha-cutout leaf sprays; 1,190 low shrubs, 4,120 grass tufts and 61 small decorative stones. Grass, shrubs and stones do not add vehicle collision shapes; only tree trunks and static structures do. Forest placement excludes streets and building lots. The plants use reusable meshes and quadrant-based instancing; soft contact shade is baked into terrain colors.
 - The smooth height-field is shared by terrain, road meshes, vehicle support and collision checks. The lake is impassable except at the bridge. Static hull collision uses oriented footprint versus obstacle rectangles. Camera boom checks terrain and obstacle height.
 - Static landscape is batched, identical scenery and 252 moving visual tread pieces use instancing. No combat, projectile, damage, AI, or networking logic is introduced.
-- `world.mjs`: height, roads, driving and collision math; `landscape.mjs`: deterministic visual environment; `vehicle.mjs`: existing GLB and procedural visual animation; `main.mjs`: input, camera, HUD and loop.
-- Run `node preview/desert/test.mjs` from the Pages branch root to test terrain slopes, movement, static blockage, bridge and reverse. The scene assembly and GLB pivots were also checked with Three.js r170 in Node using a stubbed canvas/image layer; this is not a browser GPU render test.
+- `world.mjs`: height, roads, driving and collision math; `landscape.mjs`: deterministic visual environment; `vegetation.mjs`: procedural foliage and placement; `vehicle.mjs`: existing GLB and procedural visual animation; `main.mjs`: input, camera, HUD and loop.
+- Run `node preview/desert/test.mjs` from the Pages branch root to test terrain slopes, movement, static blockage, bridge, reverse, street layout, and the lake-only blockage regression. The scene assembly and GLB pivots were also checked with Three.js r170 in Node using a stubbed canvas/image layer; this is not a browser GPU render test.

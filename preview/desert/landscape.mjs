@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {HALF,WATER,ROAD_Z,BRIDGE,height,lakeRadius,inBridge,dirtPaths,pathDistance,isRoad,rng,lerp,smooth} from './world.mjs';
+import {HALF,WATER,ROAD_Z,BRIDGE,height,lakeRadius,inBridge,dirtPaths,townStreets,asphaltDistance,forestDensity,rng,lerp,smooth} from './world.mjs';
+import {buildVegetation} from './vegetation.mjs';
 
 export function buildLandscape(scene){
  const random=rng(92671), range=(a,b)=>lerp(a,b,random()), boxes=[], batches=new Map(), points=[];
@@ -13,13 +14,17 @@ export function buildLandscape(scene){
       let v=kind==='asphalt'?119:kind==='concrete'?184:209;
       v+=coarse+grain+(r()<.032?-35:0);
       p[i]=v;p[i+1]=v;p[i+2]=v;p[i+3]=255;
+      if(kind==='meadow'){p[i]=v*.93;p[i+1]=v*.99;p[i+2]=v*.82}
    }g.putImageData(im,0,0);
-   if(kind==='concrete'){g.strokeStyle='#4443';for(let i=0;i<20;i++){g.beginPath();let x=r()*size,y=r()*size;g.moveTo(x,y);for(let k=0;k<5;k++){x+=(r()-.5)*35;y+=r()*16;g.lineTo(x,y)}g.stroke()}}
+   if(kind==='meadow'){for(let i=0;i<3800;i++){const x=r()*size,y=r()*size;g.strokeStyle=['#a5b36c44','#53603d50','#d0c69348','#6e80594d'][i%4];g.lineWidth=.7+r()*.7;g.beginPath();g.moveTo(x,y);g.lineTo(x+(r()-.5)*4,y-2-r()*4);g.stroke()}}
+   if(kind==='concrete'){for(let i=0;i<44;i++){const x=r()*size,y=r()*size,w=.5+r()*8,l=12+r()*62;g.fillStyle=['#53574b1c','#5e604a18','#e2dccb1f'][i%3];g.fillRect(x,y,w,l)}
+   g.strokeStyle='#4443';for(let i=0;i<20;i++){g.beginPath();let x=r()*size,y=r()*size;g.moveTo(x,y);for(let k=0;k<5;k++){x+=(r()-.5)*35;y+=r()*16;g.lineTo(x,y)}g.stroke()}}
    const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t;
  };
- const sand=makeTexture('sand'),asphalt=makeTexture('asphalt'),concrete=makeTexture('concrete');
+ const sand=makeTexture('sand'),meadow=makeTexture('meadow'),asphalt=makeTexture('asphalt'),concrete=makeTexture('concrete');
  const mat=(color,map=null,opts={})=>new T.MeshStandardMaterial({color,map,roughness:.92,...opts});
- const groundMat=mat(0xffffff,sand,{vertexColors:true}),roadMat=mat(0x777673,asphalt), dirtMat=mat(0xa98a61,sand), concreteMat=mat(0x99938a,concrete),darkConcrete=mat(0x706a60,concrete),metal=mat(0x4d5049,null,{metalness:.4}),rust=mat(0x815f40),mark=mat(0xc5b99a),roofMat=mat(0x676b63,concrete),stoneMat=mat(0xffffff,null,{vertexColors:false}),wood=mat(0x5c4b36),leaves=mat(0xffffff),grassMat=mat(0xffffff,null,{side:T.DoubleSide});
+ let playableGround;
+ const groundMat=mat(0xffffff,meadow,{vertexColors:true}),roadMat=mat(0x7c7e75,asphalt),dirtMat=mat(0xa39478,sand),concreteMat=mat(0xb1afa3,concrete),darkConcrete=mat(0x7c7e72,concrete),metal=mat(0x4d554c,null,{metalness:.35}),rust=mat(0x815f40),mark=mat(0xc5c3ad),roofMat=mat(0x737e73,concrete),recess=mat(0x3a443e),trim=mat(0x8d978a,concrete),sidewalk=mat(0x999a8b,concrete);
  function batch(g,m,x,y,z,sx=1,sy=1,sz=1,rx=0,ry=0,rz=0){
    position.set(x,y,z);scale.set(sx,sy,sz);euler.set(rx,ry,rz);orientation.setFromEuler(euler);matrix.compose(position,orientation,scale);
    let a=batches.get(m);if(!a)batches.set(m,a=[]);
@@ -35,22 +40,24 @@ export function buildLandscape(scene){
  function terrain(extent,segments,outer=false){
    const g=new T.PlaneGeometry(extent*2,extent*2,segments,segments);g.rotateX(-Math.PI/2);
    const p=g.attributes.position,uv=g.attributes.uv,colors=new Float32Array(p.count*3);
-   const base=new T.Color(0xb39c75),dark=new T.Color(0x8e785a),wetCol=new T.Color(0x77785b),c=new T.Color();
+   const base=new T.Color(0x92a66a),dark=new T.Color(0x51754b),wetCol=new T.Color(0x858b56),dry=new T.Color(0xad9e76),c=new T.Color();
    for(let i=0;i<p.count;i++){
      const x=p.getX(i),z=p.getZ(i),d=Math.max(Math.abs(x),Math.abs(z));
      let h=height(x,z);
      if(outer)h-=smooth(120,190,d)*2;
      const far=smooth(145,310,d);
      h+=far*(5+12*Math.sin(x*.012)*Math.cos(z*.015)+8*Math.cos(z*.008+x*.02));
-     p.setY(i,h);uv.setXY(i,x/4,z/4);
-     const n=.35+.22*Math.sin(x*.12+z*.06)+.17*Math.cos(x*.062-z*.115);
-     c.copy(base).lerp(dark,n).lerp(wetCol,(1-smooth(.85,1.16,lakeRadius(x,z)))*.75);
-     const k=1+.06*Math.sin(x*.73+z*.91);c.multiplyScalar(k);
+     p.setY(i,h);uv.setXY(i,x/3,z/3);
+     const n=forestDensity(x,z)*.61+.13*Math.sin(x*.12+z*.06)+.12*Math.cos(x*.062-z*.115);
+     c.copy(base).lerp(dark,Math.max(0,n));
+     c.lerp(dry,(1-smooth(5,10,asphaltDistance(x,z)))*.48);
+     c.lerp(wetCol,(1-smooth(.85,1.16,lakeRadius(x,z)))*.57);
+     const k=1+.08*Math.sin(x*.73+z*.91)+.035*Math.cos(x*1.4-z*.8);c.multiplyScalar(k);
      colors.set([c.r,c.g,c.b],i*3);
    }g.setAttribute('color',new T.BufferAttribute(colors,3));
    if(outer){const idx=g.index.array,keep=[];for(let i=0;i<idx.length;i+=3){const a=idx[i],b=idx[i+1],c=idx[i+2];const x=(p.getX(a)+p.getX(b)+p.getX(c))/3,z=(p.getZ(a)+p.getZ(b)+p.getZ(c))/3;if(Math.max(Math.abs(x),Math.abs(z))>=HALF)keep.push(a,b,c)}g.setIndex(keep)}
    g.computeVertexNormals();
-   const mesh=new T.Mesh(g,groundMat);mesh.receiveShadow=true;scene.add(mesh);
+   const mesh=new T.Mesh(g,groundMat);mesh.receiveShadow=true;scene.add(mesh);if(!outer)playableGround=g;
  }
  terrain(420,112,true);terrain(HALF,160);
  // Road strips follow the height-field, not floating rectangles.
@@ -71,11 +78,22 @@ export function buildLandscape(scene){
  ribbon(line(-HALF,BRIDGE.x0,ROAD_Z),8.7,roadMat,.085);ribbon(line(BRIDGE.x1,HALF,ROAD_Z),8.7,roadMat,.085);
  for(const path of dirtPaths){
    const curve=new T.CatmullRomCurve3(path.map(p=>new T.Vector3(p[0],0,p[1])),false,'centripetal');
-   ribbon(curve.getPoints(Math.ceil(curve.getLength()/1.2)).map(p=>[p.x,p.z]),5.8,dirtMat,.11);
+   ribbon(curve.getPoints(Math.ceil(curve.getLength()/1.1)).map(p=>[p.x,p.z]),5.8,dirtMat,.065);
  }
+ // Urban streets: broad asphalt, continuous sidewalks and worn line markings.
+ townStreets.forEach((path,k)=>{
+   const a=path[0],b=path[1],len=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.ceil(len/1.05);
+   const samples=Array.from({length:n+1},(_,i)=>[lerp(a[0],b[0],i/n),lerp(a[1],b[1],i/n)]);
+   if(k<5)ribbon(samples,11.5,sidewalk,.045+k*.002);
+   ribbon(samples,8.5,roadMat,.103+k*.004);
+   const dx=(b[0]-a[0])/len,dz=(b[1]-a[1])/len;
+   for(let t=5;t<len-4;t+=8){const x=a[0]+t*dx,z=a[1]+t*dz;if(Math.abs(z-ROAD_Z)<7||townStreets.some((p,j)=>j!==k&&Math.abs(p[0][0]-p[1][0])<.01&&Math.abs(x-p[0][0])<6&&Math.abs(dx)>.5))continue;
+      box(x,height(x,z)+.16,z,Math.abs(dx)>.5?2.5:.11,.018,Math.abs(dx)>.5?.11:2.5,mark);
+   }
+ });
  // Raised bridge: level deck meets the smooth road, with visible piers.
  const {x0,x1,z,halfWidth,y}=BRIDGE,mid=(x0+x1)/2,len=x1-x0;
- box(mid,y-.37,z,len,.74,halfWidth*2,concreteMat);box(mid,y-.018,z,len,.036,8.55,roadMat);
+ box(mid,y-.37,z,len,.74,halfWidth*2,concreteMat);box(mid,y+.014,z,len,.036,8.55,roadMat);
  for(let x=x0+6;x<x1;x+=12){const b=height(x,z);box(x,(b+y-.74)/2,z,1.85,Math.max(.3,y-.74-b),8,darkConcrete);box(x,y-.78,z,3,.55,9.2,darkConcrete)}
  for(const s of [-1,1]){
    const rz=z+s*(halfWidth-.16);
@@ -86,7 +104,7 @@ export function buildLandscape(scene){
    obstacle(mid,rz,len,.32,y,.4);
  }
  for(let x=-117;x<119;x+=7.8){
-   const yy=inBridge(x,ROAD_Z)?y:height(x,ROAD_Z)+.09;
+   const yy=inBridge(x,ROAD_Z)?y+.034:height(x,ROAD_Z)+.09;
    box(x,yy+.018,ROAD_Z,2.8,.018,.12,mark);
  }
  // Gentle water finish. The surrounding ground hides the oversize ellipse.
@@ -96,39 +114,98 @@ export function buildLandscape(scene){
  const ripple=new T.CanvasTexture(waterCanvas);ripple.wrapS=ripple.wrapT=T.RepeatWrapping;ripple.repeat.set(8,6);ripple.colorSpace=T.SRGBColorSpace;
  const water=new T.Mesh(new T.CircleGeometry(1,96),new T.MeshStandardMaterial({color:0x80b3af,map:ripple,roughness:.28,metalness:.18}));
  water.rotation.x=-Math.PI/2;water.scale.set(36,29,1);water.position.set(50,WATER,12);scene.add(water);
- // Jagged concrete wall sections and exposed structural fragments. 
- function raggedWall(x,z,w,d,h,alongX=true,base=height(x,z)){
-   const length=alongX?w:d,thick=alongX?d:w;
-   const shape=new T.Shape();shape.moveTo(-length/2,-.35);shape.lineTo(length/2,-.35);
-   for(let i=0;i<=8;i++){const p=length/2-length*i/8;shape.lineTo(p,h*(i===0||i===8?1:range(.68,1.04)))}
-   shape.closePath();const g=new T.ExtrudeGeometry(shape,{depth:thick,bevelEnabled:false});g.translate(0,0,-thick/2);
-   batch(g,concreteMat,x,base,z,1,1,1,0,alongX?0:Math.PI/2);g.dispose();obstacle(x,z,w,d,base-.35,h+.35);
+ // Abandoned concrete township. Buildings are aligned to lots and streets,
+ // with real apertures, facade recesses, floor slabs and irregular broken roofs.
+ const ruins=[
+  [-82,-62,19,15,2],[-42,-62,20,15,3],
+  [-82,-17,21,18,2],[-42,-17,18,15,2],
+  [-82,34,19,16,3],[-42,34,17,17,2],
+  [-82,76,18,13,2],[-42,76,21,15,2],
+  [1,-47,15,19,2],[-3,42,15,15,2],
+  [86,-28,15,14,2],[86,39,15,12,2]
+ ];
+ const buildingLots=[];
+ function brokenPanel(x,z,w,y,h,d){
+   const shape=new T.Shape();shape.moveTo(-w/2,0);shape.lineTo(w/2,0);
+   for(let i=0;i<=6;i++)shape.lineTo(w/2-w*i/6,h*range(.54,1.03));shape.closePath();
+   const geom=new T.ExtrudeGeometry(shape,{depth:d,bevelEnabled:false});geom.translate(0,0,-d/2);batch(geom,concreteMat,x,y,z);geom.dispose();
  }
- const ruins=[[-72,-22,15,12],[-48,-39,19,13],[-20,-61,17,12],[1,-35,13,16],[73,-51,15,20],[-64,50,17,14],[-18,70,18,14],[53,70,20,13],[96,46,12,12]];
  for(let n=0;n<ruins.length;n++){
-   const [x,z,w,d]=ruins[n],base=height(x,z)-.06,h=range(3.8,6.8);
-   // A low slab, an open facade, tall columns, and remaining upper floors.
-   box(x,base-.2,z,w,.45,d,darkConcrete);
-   raggedWall(x,z-d/2,w,.45,h,true,base);
-   raggedWall(x-w/2,z,.48,d,h*.84,false,base);
-   raggedWall(x+w/2,z-d*.26,.48,d*.49,h*.68,false,base);
-   const wing=w*.26;
-   raggedWall(x-w/2+wing/2,z+d/2,wing,.46,h*.66,true,base);
-   raggedWall(x+w/2-wing/2,z+d/2,wing,.46,h*.85,true,base);
-   for(const dx of [-w/2+.35,0,w/2-.35])solid(x+dx,z+d/2-.3,.57,h*.83,.57,darkConcrete,base);
-   box(x-w*.11,base+h*.56,z-d*.30,w*.76,.27,d*.40,roofMat);obstacle(x-w*.11,z-d*.30,w*.76,d*.40,base+h*.56-.135,.27);
-   // Broken openings, vertical stains, exposed rusted rebar, rubble.
-   for(let k=0;k<5;k++){
-     const bx=x-w*.43+k*w*.21;
-     box(bx,base+h*.32,z-d/2+.253,.18,h*.45,.045,darkConcrete);
-     box(bx,base+h*.83,z-d/2,.065,range(.7,1.8),.065,rust);
+   const [x,z,w,d,floors]=ruins[n],fh=3.3;
+   let min=Infinity,max=-Infinity;
+   for(const a of [-1,0,1])for(const b of [-1,0,1]){const h=height(x+a*w/2,z+b*d/2);min=Math.min(min,h);max=Math.max(max,h)}
+   const base=max+.035,foundationBottom=min-.18,H=floors*fh;
+   const lot={x,z,w,d,kind:'ruin'};buildingLots.push(lot);points.push(lot);
+   box(x,(base+foundationBottom)/2,z,w+.45,base-foundationBottom,d+.45,darkConcrete);
+   // The street-facing facade uses separate lintels and columns rather than
+   // decals pretending to be windows. Holes reveal an actual dark interior.
+   const front=n%2===0?-1:1,columns=Math.max(3,Math.round(w/3.7)),bay=w/columns,wall=.40;
+   for(let f=0;f<floors;f++){
+      const y=base+f*fh,damaged=f===floors-1&&(n%3!==1);
+      box(x,y+.13,z,w,.26,d,darkConcrete);
+      for(const side of [-1,1]){
+        const zz=z+side*(d/2-wall/2);
+        for(let c=0;c<columns;c++){
+          const bx=x-w/2+bay*(c+.5),isFront=side===front;
+          const missing=damaged&&((c+n)%4===2||(!isFront&&(n+c)%5===1));
+          if(missing){brokenPanel(bx,zz,bay-.12,y+.13,range(.45,1.45),wall);continue}
+          const door=f===0&&isFront&&c===Math.floor(columns/2),sill=door?.12:.92,top=door?2.60:2.57;
+          box(bx,y+sill/2,zz,bay-.05,sill,wall,concreteMat);
+          box(bx,y+(top+fh)/2,zz,bay-.05,fh-top,wall,concreteMat);
+          box(bx-bay/2+.26,y+fh/2,zz,.52,fh,wall+.07,concreteMat);
+          box(bx+bay/2-.26,y+fh/2,zz,.52,fh,wall+.07,concreteMat);
+          if(!door){
+             box(bx,y+sill-.02,zz,bay-.74,.13,wall+.2,trim);
+             if((c+f+n)%4===0)box(bx,y+(sill+top)/2,zz,.09,top-sill,.12,metal);
+             if((c+n+f)%5===1)box(bx,y+(sill+top)/2,zz-front*.12,bay-1.05,top-sill-.16,.05,recess);
+          }
+          if(damaged&&(c+n)%3===0)box(bx,y+fh-.12,zz,.075,range(.8,1.65),.075,rust);
+        }
+        // Divided facade beams, lower plaster plinth, and a small entry step.
+        box(x,y+.21,zz,w+.1,.20,wall+.14,trim);
+        if(f===0&&side===front){box(x,y+.10,zz+side*.70,3.3,.20,1.6,darkConcrete);}
+      }
+      for(const side of [-1,1]){
+        const xx=x+side*(w/2-wall/2),bays=Math.max(2,Math.round(d/4)),depth=d/bays;
+        for(let c=0;c<bays;c++){
+          const bz=z-d/2+depth*(c+.5);
+          if(damaged&&(c+n+side)%4===0){box(xx,y+.62,bz,wall,1.24,depth-.15,concreteMat);continue}
+          box(xx,y+.44,bz,wall,.88,depth,concreteMat);
+          box(xx,y+2.94,bz,wall,.72,depth,concreteMat);
+          box(xx,y+fh/2,bz-depth/2+.28,wall+.09,fh,.56,concreteMat);
+          box(xx,y+fh/2,bz+depth/2-.28,wall+.09,fh,.56,concreteMat);
+        }
+      }
+      // Interior partitions, supports and visible darker rear walls.
+      box(x,y+fh/2,z+.5,.42,fh,d*.57,darkConcrete);
+      for(const u of [-1,1])box(x+u*w*.28,y+fh/2,z,.45,fh,.45,darkConcrete);
    }
-   for(let k=0;k<7;k++){const bx=x+range(-w*.53,w*.53),bz=z+range(-d*.49,d*.54);const bw=range(.5,1.65),bh=range(.35,.85);
-     batch(unitBox,darkConcrete,bx,height(bx,bz)+bh*.35,bz,bw,bh,range(.5,1.5),range(-.4,.4),range(0,6.28),range(-.4,.4))}
-   points.push({x,z,w,d,kind:'ruin'});
+   if(n%3===1){
+     box(x,base+H,z,w+.32,.30,d+.30,roofMat);
+     for(const side of [-1,1])box(x,base+H+.38,z+side*d/2,w,.7,.22,concreteMat);
+     box(x+w*.24,base+H+.65,z-d*.17,2.5,1.02,2.5,darkConcrete);
+   }else{
+     const side=n%2?1:-1;
+     box(x+side*w*.18,base+H,z,w*.61,.30,d*.79,roofMat);
+     batch(unitBox,darkConcrete,x-side*w*.27,base+H-.38,z+d*.19,w*.24,.26,d*.34,.14,side*.12,.12);
+     brokenPanel(x+side*w*.16,z+d*.42,w*.55,base+H,.8,.23);
+     for(let j=0;j<6;j++)box(x-w*.4+j*w*.16,base+H-.05,z-.12,.075,range(.55,1.12),.075,rust);
+   }
+   // Whole building footprint remains a static obstruction for this exploration
+   // preview: don't let the large vehicle clip through narrow window openings.
+   obstacle(x,z,w+.42,d+.42,foundationBottom,base+H-foundationBottom+.8);
+   // A little broken concrete only beside the facade, not in the road.
+   for(let k=0;k<4;k++){const bx=x+range(-w*.43,w*.43),bz=z+front*(d/2+range(.3,.95));if(asphaltDistance(bx,bz)<6.4)continue;
+     const bh=range(.14,.38);batch(unitBox,darkConcrete,bx,height(bx,bz)+bh*.25,bz,range(.3,.9),bh,range(.3,.8),range(-.2,.2),range(0,6.28),range(-.2,.2))}
+ }
+ // Utility poles and lamps add scale without blocking the streets.
+ for(const x of [-112,-94,-72,-52,-32,-12,96,114]){
+   const z=ROAD_Z-6.8,b=height(x,z);
+   box(x,b+2.7,z,.13,5.4,.13,metal);box(x,b+5.32,z+.65,.12,.12,1.4,metal);
+   box(x,b+5.25,z+1.25,.50,.13,.34,trim);
  }
  // Watchtowers with open platforms, corrugated roof, posts and stairs/ladder.
- for(const [x,z] of [[-105,-58],[13,-89],[104,-72],[84,89],[-92,82]]){
+ for(const [x,z] of [[-113,-91],[13,-89],[114,-83],[84,99],[-112,92]]){
    const b=height(x,z),h=8.2,span=4.5;
    for(const u of [-1,1])for(const v of [-1,1])solid(x+u*2,z+v*2,.52,h,.52,darkConcrete,b);
    box(x,b+h,z,span,.36,span,concreteMat);box(x,b+h+2.45,z,span+.6,.25,span+.6,roofMat);
@@ -144,49 +221,17 @@ export function buildLandscape(scene){
  for(let x=-109;x<118;x+=12){if(x>=x0-3&&x<=x1+3)continue;for(const s of [-1,1]){
    const z=ROAD_Z+s*6.2;box(x,height(x,z)+.36,z,.20,.72,.20,darkConcrete);box(x,height(x,z)+.59,z,.22,.17,.22,mark);
  }}
- // Batched scenery: each species uses one shared geometry/material.
- const instanced=(geo,m,list)=>{if(!list.length)return;const mesh=new T.InstancedMesh(geo,m,list.length);const color=new T.Color();list.forEach((v,i)=>{
-   position.set(v.x,v.y,v.z);scale.set(v.sx,v.sy,v.sz);euler.set(v.rx||0,v.ry||0,v.rz||0);orientation.setFromEuler(euler);matrix.compose(position,orientation,scale);mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color.set(v.color));});
-   mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;mesh.computeBoundingSphere();scene.add(mesh);
- };
- const blocked=(x,z,margin=0)=>boxes.some(b=>Math.abs(x-b.x)<b.w/2+margin&&Math.abs(z-b.z)<b.d/2+margin);
- const clear=(x,z,m=0)=>height(x,z)>WATER+.24&&!isRoad(x,z)&&!inBridge(x,z)&&!blocked(x,z,m);
- const rockList=[],shrubList=[],grassList=[],trunks=[],crowns=[];
- for(let i=0;i<950;i++){
-   const x=range(-116,116),z=range(-116,116);if(!clear(x,z,1.2))continue;
-   const y=height(x,z),s=range(.15,1.7)*(i%8===0?1.5:1),h=s*range(.46,.94);
-   rockList.push({x,y:y+h*.26,z,sx:s,sy:h,sz:s*range(.65,1.3),ry:range(0,6.28),rz:range(-.3,.3),color:[0x9e9480,0x7b7467,0xc0a583,0x827b6b][i%4]});
-   if(s>1.35)obstacle(x,z,s*1.4,s*1.2,y,h);
+ const plants=buildVegetation(scene,boxes,buildingLots,points.filter(p=>p.kind==='tower'));
+ // Baked soft contact shade on the actual terrain rather than mobile-expensive
+ // dynamic shadow maps. The same mesh remains the support surface.
+ const gp=playableGround.attributes.position,gc=playableGround.attributes.color;
+ for(let i=0;i<gp.count;i++){
+   const x=gp.getX(i),z=gp.getZ(i);let shade=0;
+   for(const t of plants.treePoints){const d2=(x-t.x-1.9)**2+(z-t.z-1.1)**2;if(d2<25)shade=Math.max(shade,.32*Math.exp(-d2/9))}
+   for(const b of buildingLots){const dx=Math.max(0,Math.abs(x-b.x-1.3)-b.w/2),dz=Math.max(0,Math.abs(z-b.z-.8)-b.d/2),d2=dx*dx+dz*dz;if(d2<16)shade=Math.max(shade,.26*Math.exp(-d2/4))}
+   if(shade>0)gc.setXYZ(i,gc.getX(i)*(1-shade),gc.getY(i)*(1-shade),gc.getZ(i)*(1-shade));
  }
- for(let i=0;i<1550;i++){
-   const x=range(-118,118),z=range(-118,118);
-   if(!clear(x,z,.6))continue;
-   const bank=lakeRadius(x,z)<1.38;if(!bank&&random()<.54)continue;
-   const y=height(x,z),s=range(.18,.91);
-   for(let k=0;k<3;k++)shrubList.push({x:x+range(-s*.6,s*.6),y:y+s*.36,z:z+range(-s*.6,s*.6),sx:s,sy:s*range(.55,1.05),sz:s*.7,ry:range(0,6),color:[0x777e53,0x626a44,0x9b9861,0x85865b][i%4]});
- }
- // Coarse grass tufts clustered near the water and scattered along verges.
- const grassG=new T.BufferGeometry(),gv=[],gi=[];
- for(let k=0;k<7;k++){const a=k*2.4,dx=Math.cos(a),dz=Math.sin(a),j=gv.length/3;gv.push(dx*.18-dz*.055,0,dz*.18+dx*.055,dx*.18+dz*.055,0,dz*.18-dx*.055,dx*.48,.8,dz*.48);gi.push(j,j+1,j+2)}
- grassG.setAttribute('position',new T.Float32BufferAttribute(gv,3));grassG.setIndex(gi);grassG.computeVertexNormals();
- for(let i=0;i<3000;i++){
-   const x=range(-119,119),z=range(-119,119);if(!clear(x,z,.4))continue;
-   if(lakeRadius(x,z)>1.4&&random()<.72)continue;const s=range(.27,.65);
-   grassList.push({x,y:height(x,z),z,sx:s,sy:s,sz:s,ry:range(0,6),color:[0x967f46,0xa39658,0x737843,0xac9a68][i%4]});
- }
- for(let i=0;i<115;i++){
-   const a=range(0,Math.PI*2),r=range(1.13,1.8),x=i<65?50+Math.cos(a)*33*r:range(-115,115),z=i<65?12+Math.sin(a)*26*r:range(-115,115);
-   if(!clear(x,z,2.5)||trunks.some(t=>Math.hypot(t.x-x,t.z-z)<5))continue;
-   const y=height(x,z),h=range(2.7,5.7),s=range(1.15,2.4);
-   trunks.push({x,y:y+h*.45,z,sx:.22,sy:h*.95,sz:.22,rz:range(-.12,.12),color:0x8c7454});
-   for(let k=0;k<4;k++)crowns.push({x:x+range(-s*.65,s*.65),y:y+h*.77+range(-.25,1),z:z+range(-s*.65,s*.65),sx:s*range(.7,1.15),sy:s*.65,sz:s*range(.6,1.0),ry:range(0,6),color:[0x717e52,0x8a8c59,0x66754a,0x909162][k]});
-   obstacle(x,z,.55,.55,y,h);
- }
- instanced(new T.IcosahedronGeometry(1,0),stoneMat,rockList);
- instanced(new T.IcosahedronGeometry(1,1),leaves,shrubList);
- instanced(grassG,grassMat,grassList);
- instanced(new T.CylinderGeometry(.65,1,1,7),wood,trunks);
- instanced(new T.IcosahedronGeometry(1,1),leaves,crowns);
+ gc.needsUpdate=true;
  for(const [m,geos] of batches){const merged=mergeGeometries(geos);if(!merged)throw Error('Landscape geometry could not be batched');const mesh=new T.Mesh(merged,m);mesh.receiveShadow=true;scene.add(mesh);geos.forEach(g=>g.dispose())}
- return {boxes,points,ripple,counts:{ruins:ruins.length,towers:5,rocks:rockList.length,shrubs:shrubList.length,grass:grassList.length,trees:trunks.length}};
+ return {boxes,points,ripple,treePoints:plants.treePoints,counts:{ruins:ruins.length,towers:5,rocks:plants.rocks,shrubs:plants.shrubs,grass:plants.grass,trees:plants.trees}};
 }
