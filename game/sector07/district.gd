@@ -1,37 +1,18 @@
-extends Node3D
+extends "res://game/match/match_world.gd"
 
-const Arena = preload("res://game/match/arena.gd")
-const Player = preload("res://game/player.gd")
-const HUD = preload("res://game/hud.gd")
-const DebugMenu = preload("res://game/debug/debug_menu.gd")
-const PauseMenu = preload("res://game/ui/pause_menu.gd")
-const Flow = preload("res://game/ui/game_flow.gd")
 const WetSurface = preload("res://game/sector07/wet_surface.gdshader")
 const BakedSurface = preload("res://game/sector07/baked_surface.gdshader")
 const OptimizedSurface = preload("res://game/sector07/optimized_surface.gdshader")
 const ReflectionSouth = preload("res://game/sector07/reflection_south.png")
 const ReflectionNorth = preload("res://game/sector07/reflection_north.png")
-const Settings = preload("res://game/debug/render_settings.gd")
 const LAYOUT = preload("res://game/sector07/layout.tres")
 
-var player := Player.new()
-var arena := Arena.new()
-var wet_materials: Dictionary = {}
-var baked_materials: Dictionary = {}
-var optimized_materials: Dictionary = {}
-var city_surfaces: Array[Dictionary] = []
-var culled_materials: Dictionary = {}
 var culled_shader := Shader.new()
-var city_occluders := Node3D.new()
-var backface_enabled := true
 # Ground and opaque, exterior-facing solid masonry/glazing. Leave open roofs,
 # cable/foliage, signage, fans and other two-sided props untouched.
 const SAFE_CULL_MATERIALS := ["asphalt_wet", "paving_wet", "brick", "concrete", "glass", "glasslit"]
 const CITY_LAYER := 2
 const DYNAMIC_LAYER := 1
-var dynamic_light_budget := 4
-var legacy_lighting := false
-var light_refresh := 0.0
 
 func _enter_tree() -> void:
 	# Mobile is the production renderer on desktop and Android.
@@ -64,59 +45,13 @@ func apply_android_render_profile() -> void:
 		" / ", RenderingServer.get_video_adapter_name(), " / ",
 		RenderingServer.get_video_adapter_api_version())
 
-func _ready() -> void:
-	get_tree().quit_on_go_back = false
-	var launch := Flow.consume()
+func prepare_map() -> void:
 	culled_shader.code = OptimizedSurface.code.replace("cull_disabled", "cull_back")
 	apply_city_materials($Sector07Geometry)
 	create_city_occluders()
-	Settings.new().apply(self)
 	create_collision()
-	player.position = LAYOUT.spawn
-	player.rotation.y = 0.025
-	add_child(player)
-	arena.district = self
-	arena.player = player
-	player.arena = arena
-	add_child(arena)
-	set_legacy_lighting(false)
-	var canvas := CanvasLayer.new()
-	add_child(canvas)
-	var hud := HUD.new()
-	hud.player = player
-	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	canvas.add_child(hud)
-	var debug_menu := DebugMenu.new()
-	debug_menu.name = "DebugMenu"
-	debug_menu.district = self
-	add_child(debug_menu)
-	var pause_menu := PauseMenu.new()
-	pause_menu.name = "PauseMenu"
-	pause_menu.district = self
-	pause_menu.debug = debug_menu
-	debug_menu.navigation = pause_menu
-	debug_menu.closed.connect(pause_menu.settings_closed)
-	add_child(pause_menu)
-	# Scene entry uses the same arena operations as the original debug controls.
-	match launch.get("mode", "offline"):
-		"host":
-			if not arena.host(int(launch.get("port", Flow.DEFAULT_PORT))):
-				pause_menu.exit_with_reason.call_deferred(arena.status)
-		"join":
-			if arena.join(str(launch.get("address", "")), int(launch.get("port", Flow.DEFAULT_PORT))):
-				pause_menu.begin_connection()
-			else:
-				pause_menu.exit_with_reason.call_deferred(arena.status)
-		"settings":
-			pause_menu.show_front_settings()
-
-	if DisplayServer.get_name() != "headless":
-		var ambience := AudioStreamPlayer.new()
-		ambience.stream = preload("res://game/audio/hum.wav")
-		ambience.volume_db = -25
-		ambience.autoplay = true
-		ambience.finished.connect(ambience.play)
-		add_child(ambience)
+	map_spawn = LAYOUT.spawn
+	navigation.configure_city(self, LAYOUT.solids)
 
 func apply_city_materials(node: Node) -> void:
 	if node is MeshInstance3D:

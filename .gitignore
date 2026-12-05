@@ -11,3 +11,7 @@ android/.build_version
 /game/sector07/district_baked.glb.import
 /game/sector07/district_baked_*.png
 /game/sector07/district_baked_*.png.import
+
+# Godot extracts these embedded furniture textures during GLB import.
+/game/block12/models/*.jpg
+/game/block12/models/*.jpg.import

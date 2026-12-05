@@ -126,10 +126,13 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	update_camera(delta)
 	update_door_focus()
-	if use_queued and (not is_instance_valid(arena) or arena.mode != "client"):
+	if use_queued:
 		use_queued = false
 		if is_instance_valid(focused_door):
-			focused_door.toggle(self)
+			if is_instance_valid(arena):
+				arena.use_door(focused_door)
+			else:
+				focused_door.toggle(self)
 			avatar.reach_for(focused_door.handle)
 	play_steps(delta)
 	environment_pulse.advance(delta)

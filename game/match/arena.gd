@@ -8,7 +8,7 @@ const PORT := 24567
 const MAX_CLIENTS := 7
 const MAX_BOTS := 12
 const TICK := 0.05
-const LAYOUT = preload("res://game/sector07/layout.tres")
+const Flow = preload("res://game/ui/game_flow.gd")
 var district: Node3D
 var player: CharacterBody3D
 var grid := AStarGrid2D.new()
@@ -29,7 +29,10 @@ var snapshot_serial := 0
 var next_id := -1
 var local_tag_cooldown := 0.0
 var has_local_snapshot := false
-var local_spawn := LAYOUT.spawn
+var local_spawn := Vector3.ZERO
+var join_address := ""
+var join_port := PORT
+var redirecting := false
 var host_port := PORT
 var host_addresses := ""
 
@@ -46,32 +49,14 @@ func _ready() -> void:
 	set_counts(5, 5)
 
 func build_grid() -> void:
-	grid.region = Rect2i(-24, -24, 49, 49)
-	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
-	grid.update()
-	for x in range(-24, 25):
-		for z in range(-24, 25):
-			for box in LAYOUT.solids:
-				if x >= box[0] - 0.55 and x <= box[1] + 0.55 and z >= box[2] - 0.55 and z <= box[3] + 0.55:
-					grid.set_point_solid(Vector2i(x, z))
-					break
+	grid = district.navigation.grid
+	local_spawn = district.map_spawn
 
 func nearest_cell(pos: Vector3) -> Vector2i:
-	var center := Vector2i(roundi(pos.x), roundi(pos.z)).clamp(Vector2i(-24,-24), Vector2i(24,24))
-	if not grid.is_point_solid(center):
-		return center
-	for radius in range(1, 6):
-		for x in range(-radius, radius + 1):
-			for z in range(-radius, radius + 1):
-				var p := center + Vector2i(x,z)
-				if grid.is_in_boundsv(p) and not grid.is_point_solid(p):
-					return p
-	return Vector2i.ZERO
+	return district.navigation.nearest_cell(pos)
 
 func spawn_position(team: int, index: int) -> Vector3:
-	var desired := Vector3(float((index % 5) - 2) * 1.5, 0, (20.0 - float(index / 5) * 2.0) * (1.0 if team == 0 else -1.0))
-	var cell := nearest_cell(desired)
-	return Vector3(cell.x, district.ground_height(cell.x, cell.y) + 0.08, cell.y)
+	return district.navigation.spawn_position(team, index)
 
 func add_actor(id: int, team: int, is_bot: bool, pos: Vector3) -> Node:
 	var unit := Actor.new()
@@ -124,7 +109,7 @@ func host(port: int = PORT) -> bool:
 			ips.append(ip)
 	host_port = port
 	host_addresses = ", ".join(ips)
-	discovery.start_host(port, "sector07")
+	discovery.start_host(port, district.map_id)
 	update_host_status()
 	return true
 
@@ -138,6 +123,8 @@ func join(address: String, port: int = PORT) -> bool:
 	for id in actors.keys():
 		remove_actor(id)
 	mode = "client"
+	join_address = address.strip_edges()
+	join_port = port
 	client_ready = false
 	last_snapshot = -1
 	has_local_snapshot = false
@@ -171,7 +158,7 @@ func disconnect_session() -> void:
 	player.avatar.mags = player.avatar.MAX_MAGS
 	player.avatar.reload_left = 0
 	player.collision_layer = 4
-	player.position = LAYOUT.spawn
+	player.position = local_spawn
 	player.velocity = Vector3.ZERO
 	player.reset_physics_interpolation()
 	local_respawn = 0
@@ -184,7 +171,7 @@ func _failed() -> void:
 
 func _connected() -> void:
 	status = "Connected; waiting for arena"
-	arena_ready.rpc_id(1)
+	arena_ready.rpc_id(1, district.map_id)
 
 func update_host_status() -> void:
 	status = "Hosting UDP %d · %d connected\n%s" % [host_port, multiplayer.get_peers().size(), host_addresses]
@@ -201,10 +188,13 @@ func _peer_disconnected(id: int) -> void:
 		update_host_status()
 
 @rpc("any_peer", "call_remote", "reliable")
-func arena_ready() -> void:
+func arena_ready(client_map: String) -> void:
 	if mode != "host": return
 	var id := multiplayer.get_remote_sender_id()
 	if id <= 1 or actors.has(id): return
+	if client_map != district.map_id:
+		require_map.rpc_id(id, district.map_id)
+		return
 	var team := 1
 	var humans := [1, 0]
 	for unit in actors.values():
@@ -212,6 +202,60 @@ func arena_ready() -> void:
 	if humans[0] < humans[1]: team = 0
 	add_actor(id, team, false, spawn_position(team, 6 + humans[team]))
 	accept_player.rpc_id(id, team)
+	for door_id in district.doors:
+		var door: Node = district.doors[door_id]
+		door_state.rpc_id(id, door_id, door.opened, door.target_angle, true)
+
+@rpc("authority", "call_remote", "reliable")
+func require_map(map_id: String) -> void:
+	if mode != "client" or redirecting or client_ready: return
+	if map_id == district.map_id: return
+	redirecting = true
+	status = "Loading host map..."
+	redirect_to_map.call_deferred(map_id)
+
+func redirect_to_map(map_id: String) -> void:
+	if Flow.launch(get_tree(), "join", map_id, join_address, join_port) != OK:
+		disconnect_session()
+		status = "Host map is not installed"
+
+# Door state is authoritative; the local reach animation still uses the
+# original handle target. Late joiners get current state before snapshots.
+func use_door(door: Node3D) -> void:
+	var id := str(door.get_meta("door_id", ""))
+	if id.is_empty():
+		if mode != "client": door.toggle(player)
+		return
+	if player.health <= 0: return
+	if mode == "client":
+		if client_ready: request_door.rpc_id(1, id)
+	else:
+		toggle_door(id, player)
+
+@rpc("any_peer", "call_remote", "reliable")
+func request_door(id: String) -> void:
+	if mode != "host": return
+	var peer := multiplayer.get_remote_sender_id()
+	if not actors.has(peer): return
+	var unit: Node = actors[peer]
+	if unit.health <= 0: return
+	if toggle_door(id, unit):
+		unit.reach_event += 1
+
+func toggle_door(id: String, user: Node3D) -> bool:
+	if not district.doors.has(id): return false
+	var door: Node = district.doors[id]
+	if user.global_position.distance_to(door.global_position) > 2.8: return false
+	door.toggle(user)
+	if mode == "host":
+		for peer in multiplayer.get_peers():
+			if actors.has(peer): door_state.rpc_id(peer,id,door.opened,door.target_angle,false)
+	return true
+
+@rpc("authority", "call_remote", "reliable")
+func door_state(id: String, opened: bool, angle: float, immediate: bool) -> void:
+	if mode != "client" or not district.doors.has(id): return
+	district.doors[id].apply_state(opened, angle, immediate)
 
 @rpc("authority", "call_remote", "reliable")
 func accept_player(team: int) -> void:
@@ -317,22 +361,37 @@ func bot_step(unit: Node, delta: float) -> void:
 		if is_instance_valid(target):
 			# Vary destination slightly so a team doesn't converge to one cell.
 			var angle := float(absi(unit.participant_id) % 10) * TAU / 10.0
-			goal = target.global_position + Vector3(cos(angle), 0, sin(angle)) * 2.2
+			goal = target.global_position if district.navigation.layered else target.global_position + Vector3(cos(angle), 0, sin(angle)) * 2.2
 		elif not unit.path.is_empty():
-			var endpoint: Vector2 = unit.path[-1]
-			goal = Vector3(endpoint.x, 0, endpoint.y)
+			goal = unit.path[-1]
 		else:
 			goal = Vector3(randf_range(-18,18), 0, randf_range(-18,18))
-		unit.path = grid.get_point_path(nearest_cell(unit.position), nearest_cell(goal))
-		if unit.path.size() > 1: unit.path.remove_at(0)
+		unit.path = district.navigation.route(unit.position, goal)
+		if unit.path.size() > 1 and not district.navigation.layered: unit.path.remove_at(0)
 	var wish := Vector3.ZERO
 	while not unit.path.is_empty():
-		var waypoint := Vector3(unit.path[0].x, unit.position.y, unit.path[0].y)
-		if unit.position.distance_to(waypoint) < 0.35:
+		var waypoint := Vector3(unit.path[0].x, unit.position.y, unit.path[0].z)
+		var threshold := 0.12 if district.navigation.layered else 0.35
+		if unit.position.distance_to(waypoint) < threshold:
 			unit.path.remove_at(0)
 		else:
 			wish = unit.position.direction_to(waypoint)
 			break
+	# Open an interactive door if the next part of the path crosses its
+	# closed leaf. Only authority drives this; replicas receive door state.
+	if district.navigation.layered and not unit.path.is_empty():
+		for id in district.doors:
+			var door: Node = district.doors[id]
+			if door.opened: continue
+			var offset: Vector3 = unit.position - door.position
+			var local := Basis(Vector3.UP,door.closed_angle).inverse()*offset
+			if absf(local.y)<0.5 and absf(local.z)<1.0 and local.x>-0.3 and local.x<door.width+0.3:
+				var next: Vector3 = Basis(Vector3.UP,door.closed_angle).inverse()*(unit.path[mini(4,unit.path.size()-1)]-door.position)
+				if local.z*next.z <= 0:
+					toggle_door(id,unit)
+					unit.reach_event += 1
+					wish = Vector3.ZERO
+					break
 	if unit.action_left <= 0:
 		unit.action_left = randf_range(0.7, 1.3)
 		var target := closest_opponent(unit)
@@ -348,6 +407,7 @@ func bot_step(unit: Node, delta: float) -> void:
 	for other in actors.values():
 		if other == unit or other.health <= 0: continue
 		var away: Vector3 = unit.position - other.position
+		if absf(away.y) > 1.0: continue
 		away.y = 0
 		if away.length_squared() > 0.001 and away.length_squared() < 0.85:
 			wish += away.normalized() * 0.48
@@ -452,17 +512,24 @@ func broadcast() -> void:
 			unit.visual_ready or unit.visual_hold > 0.0, unit.pulse_event, unit.inspect_pose,
 			unit.reach_event, unit.avatar.reaching])
 	if not multiplayer.get_peers().is_empty():
-		snapshot.rpc(snapshot_serial, states, scores, counts)
+		# Door pose follows the authority even if a closing leaf is held by
+		# a character. Ordered actor snapshots also correct door interpolation.
+		var angles := PackedFloat32Array()
+		for door in district.doors.values(): angles.append(door.rotation.y)
+		snapshot.rpc(snapshot_serial, states, scores, counts, angles)
 
 @rpc("authority", "call_remote", "unreliable_ordered", 2)
-func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array) -> void:
+func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array, angles: PackedFloat32Array = PackedFloat32Array()) -> void:
 	if mode != "client" or not client_ready or serial <= last_snapshot: return
 	last_snapshot = serial
 	scores = tally
 	counts = bot_counts
+	if angles.size()==district.doors.size():
+		for i in range(angles.size()):
+			district.doors.values()[i].target_angle = angles[i]
 	var seen := {}
 	for state in states:
-		if state.size() != 19: continue # v2 protocol; all devices use the same build.
+		if state.size() != 19: continue # Shared V3 actor snapshot; all devices use the same build.
 		var id: int = state[0]
 		if id == multiplayer.get_unique_id():
 			if player.health > state[5]: player.take_damage(player.health - state[5])

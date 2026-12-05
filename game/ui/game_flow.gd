@@ -3,7 +3,7 @@ extends RefCounted
 ## for game authority; the front end only selects a scene and connection mode.
 const MENU := "res://game/ui/main_menu.tscn"
 const DEFAULT_PORT := 24567
-const MAPS := [{"id":"sector07", "name":"Sector 07", "scene":"res://game/sector07/district.tscn"}]
+const MAPS := [{"id":"sector07", "name":"Sector 07", "scene":"res://game/sector07/district.tscn"}, {"id":"block12", "name":"Block 12 / Apartments", "scene":"res://game/block12/block12.tscn"}]
 static var pending: Dictionary = {}
 static var message := ""
 

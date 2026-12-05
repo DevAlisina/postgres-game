@@ -1,0 +1,78 @@
+extends SceneTree
+const Flow = preload("res://game/ui/game_flow.gd")
+const Discovery = preload("res://game/match/lan_discovery.gd")
+const PORT := 24672
+
+func _initialize() -> void:
+	call_deferred("verify")
+
+func verify() -> void:
+	if "--host" in OS.get_cmdline_user_args():
+		assert(Flow.launch(self,"host","block12","",PORT)==OK)
+		await scene_changed
+		var scene: Node = current_scene
+		var arena: Node = scene.arena
+		arena.set_counts(0,0)
+		assert(arena.mode=="host" and arena.discovery.mode=="host")
+		var preclosed: Node = scene.doors["0_01"]
+		preclosed.apply_state(false,preclosed.closed_angle,true)
+		print("HOST_READY")
+		var remote: Node
+		for i in range(1000):
+			await physics_frame
+			if not arena.actors.is_empty():
+				remote = arena.actors.values()[0]
+				break
+		assert(is_instance_valid(remote))
+		var door: Node = scene.doors["0_00"]
+		remote.position = door.position+Vector3(0,0,1.85)
+		remote.reset_physics_interpolation()
+		for i in range(600):
+			await physics_frame
+			if not door.opened: break
+		assert(not door.opened and remote.reach_event>0)
+		arena.set_counts(1,1)
+		for i in range(120): await physics_frame
+		assert(absf(door.rotation.y-door.closed_angle)<0.04)
+		print("PASS: Block 12 authoritative door and two NPCs")
+		# Allow client to observe final pose before shutdown.
+		for i in range(90): await physics_frame
+	else:
+		assert(change_scene_to_file(Flow.MENU)==OK)
+		await scene_changed
+		var menu: Node = current_scene
+		menu.show_join()
+		assert(menu.discovery.start_scan("127.0.0.1"))
+		var deadline := Time.get_ticks_msec()+5000
+		while menu.discovery.servers.is_empty() and Time.get_ticks_msec()<deadline:
+			await process_frame
+		assert(menu.discovery.servers.size()==1)
+		var server: Dictionary = menu.discovery.servers.values()[0]
+		assert(server.map=="block12" and server.port==PORT)
+		# Manual IP begins with default Sector 07 and must negotiate Block 12.
+		menu.manual.text = "127.0.0.1:%s"%PORT
+		menu.join_manual()
+		await scene_changed
+		assert(current_scene.map_id=="sector07")
+		await scene_changed
+		assert(current_scene.map_id=="block12")
+		var scene: Node = current_scene
+		var arena: Node = scene.arena
+		for i in range(700):
+			await physics_frame
+			if arena.client_ready and arena.has_local_snapshot and not scene.get_node("PauseMenu").connecting: break
+		assert(arena.client_ready and arena.has_local_snapshot and not scene.player.menu_open)
+		assert(not scene.doors["0_01"].opened,"Late join must receive current door state")
+		var door: Node = scene.doors["0_00"]
+		for i in range(180):
+			await physics_frame
+			if scene.player.position.distance_to(door.position)<2.5: break
+		assert(scene.player.position.distance_to(door.position)<2.5)
+		arena.use_door(door)
+		for i in range(200):
+			await physics_frame
+			if not door.opened and absf(door.rotation.y-door.closed_angle)<0.05 and arena.counts==[1,1]: break
+		assert(not door.opened and absf(door.rotation.y-door.closed_angle)<0.05)
+		assert(arena.counts==[1,1] and arena.actors.size()==3)
+		print("PASS: discovery, manual map redirect, door pose and NPC snapshots")
+	quit()

@@ -4,7 +4,7 @@ extends Node
 signal servers_changed(servers: Array)
 signal query_failed
 const PORT := 24568
-const MAGIC := "POSTGRES_ARENA_DISCOVERY_V2"
+const MAGIC := "POSTGRES_ARENA_DISCOVERY_V3"
 const QUERY := MAGIC + ":QUERY"
 const EXPIRY_MS := 4500
 const MAX_PACKET := 512

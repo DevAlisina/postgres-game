@@ -5,9 +5,11 @@ const SWING := 1.66
 var opened := false
 var target_angle := 0.0
 var closed_angle := 0.0
+var preferred_open_angle := NAN
 var width := 1.25
 var handle := Node3D.new()
 var close_guard: Node3D
+var participants: Node3D
 var sound := AudioStreamPlayer3D.new()
 
 func setup(hinge: Vector3, leaf_width: float, facing: float, finish: Material, trim: Material) -> void:
@@ -53,25 +55,40 @@ func toggle(player: Node3D) -> void:
 		var side := signf((player.global_position - global_position).dot(forward))
 		if is_zero_approx(side):
 			side = 1.0
-		target_angle = closed_angle + side * SWING
+		target_angle = closed_angle + side * SWING if is_nan(preferred_open_angle) else preferred_open_angle
 	opened = not opened
 	if DisplayServer.get_name() != "headless":
 		sound.play()
 
+func apply_state(is_open: bool, angle: float, immediate: bool = false) -> void:
+	opened = is_open
+	target_angle = angle
+	close_guard = null
+	if immediate:
+		rotation.y = angle
+	elif DisplayServer.get_name() != "headless":
+		sound.play()
+
 func is_sweep_clear(candidate: float) -> bool:
-	if not is_instance_valid(close_guard):
-		return true
-	var offset := close_guard.global_position - global_position
-	if absf(offset.y) > 1.8:
-		return true
-	var local := Basis(Vector3.UP, candidate).inverse() * offset
-	return not (local.x > -0.35 and local.x < width + 0.35 and absf(local.z) < 0.39)
+	var guards: Array = []
+	if is_instance_valid(close_guard): guards.append(close_guard)
+	if is_instance_valid(participants):
+		for unit in participants.actors.values():
+			if unit.health > 0: guards.append(unit)
+		if participants.player.health > 0: guards.append(participants.player)
+	for guard in guards:
+		var offset: Vector3 = guard.global_position - global_position
+		if absf(offset.y) > 1.8: continue
+		var local := Basis(Vector3.UP, candidate).inverse() * offset
+		if local.x > -0.35 and local.x < width + 0.35 and absf(local.z) < 0.39:
+			return false
+	return true
 
 func _physics_process(delta: float) -> void:
 	var angle := lerpf(rotation.y, target_angle, minf(delta * 4.8, 1.0))
 	if absf(angle - target_angle) < 0.004:
 		angle = target_angle
-	if not opened and not is_sweep_clear(angle):
+	if not opened and (not is_instance_valid(participants) or participants.mode != "client") and not is_sweep_clear(angle):
 		return
 	rotation.y = angle
 

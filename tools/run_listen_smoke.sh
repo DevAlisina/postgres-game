@@ -23,3 +23,6 @@ host_pid=""
 grep -q 'PASS: host spawned' "$tmp/host.log"
 grep -q 'PASS: client movement' "$tmp/client.log"
 if grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script' "$tmp/host.log" "$tmp/client.log"; then exit 1; fi
+# Run the layered map tests after the original host has closed discovery sockets.
+timeout 60s godot --headless --path . --script tools/block12_smoke.gd
+bash tools/run_block12_listen_smoke.sh
