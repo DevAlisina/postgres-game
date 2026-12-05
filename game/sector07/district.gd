@@ -1,5 +1,6 @@
 extends Node3D
 
+const Arena = preload("res://game/match/arena.gd")
 const Player = preload("res://game/player.gd")
 const HUD = preload("res://game/hud.gd")
 const DebugMenu = preload("res://game/debug/debug_menu.gd")
@@ -12,6 +13,7 @@ const Settings = preload("res://game/debug/render_settings.gd")
 const LAYOUT = preload("res://game/sector07/layout.tres")
 
 var player := Player.new()
+var arena := Arena.new()
 var wet_materials: Dictionary = {}
 var baked_materials: Dictionary = {}
 var optimized_materials: Dictionary = {}
@@ -71,6 +73,10 @@ func _ready() -> void:
 	player.position = LAYOUT.spawn
 	player.rotation.y = 0.025
 	add_child(player)
+	arena.district = self
+	arena.player = player
+	player.arena = arena
+	add_child(arena)
 	set_legacy_lighting(false)
 	var canvas := CanvasLayer.new()
 	add_child(canvas)

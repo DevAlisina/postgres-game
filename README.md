@@ -195,3 +195,28 @@ The first-person body is now the articulated POSTGRES Explorer from the V08 Char
 * Empty-handed walking, sprinting, idle and door reach use actual skinned animation. The camera excludes local head/hood geometry; looking down reveals the body.
 * Touch: sprint enters at 88% radial deflection within the forward cone and exits below 73%. Desktop: Shift + forward. Movement speeds 1.65 and 3.60 m/s.
 * Android CI already runs on every pushed branch; the experimental branch receives its own commit-targeted prerelease, using the same persistent signing key. Character assets are checked by `tools/character/smoke.gd`.
+
+### Arena and direct LAN multiplayer (experimental)
+
+- Default match: five red and five blue NPCs, with the local player on blue.
+  NPCs use a shared obstacle-aware A* grid, low-detail animated models, team
+  markers and staggered decisions. Eliminated participants respawn after 2.5 s.
+- Open the Debug drawer (Escape / Android Back). In **Arena / Multiplayer**,
+  each team's NPC count can be adjusted from 0 to 12. Changes apply immediately
+  on the host/offline; clients display the host's counts.
+- On one device choose **Host listen server** (default UDP 24567). On another
+  device running the same build on the same LAN, enter the host's IP and UDP
+  port and choose **Join server**. There is no discovery, relay or matchmaking.
+  Allow the UDP port through the host firewall if necessary.
+- The host continues to play while serving. It simulates remote input and all
+  NPCs, decides health, ammo, scores and respawns, and sends snapshots at 20 Hz.
+  Clients predict local movement, reconcile to host state and interpolate other
+  participants. This is basic client-side cheat resistance, not a hardened
+  anti-cheat system; a modified host is trusted. The benchmark is offline-only.
+- Remote characters use the existing low-detail character skin and colored
+  visual markers/pulses; weapon animation is still local-only.
+- Headless tests:
+  `godot --headless --path . --script tools/arena_smoke.gd`.
+  For a real local two-process network test, start
+  `godot --headless --path . --script tools/listen_smoke.gd -- --host`,
+  then run the same command with `--client` in another terminal.

@@ -55,7 +55,7 @@ func trigger(source: Vector3, view: Camera3D, excluded: RID, spread_pixels := 0.
 	var offset := Vector2.RIGHT.rotated(randf() * TAU) * sqrt(randf()) * spread_pixels
 	var screen_center := view.get_viewport().get_visible_rect().get_center()
 	var aim_end := start + view.project_ray_normal(screen_center + offset) * REACH
-	var query := PhysicsRayQueryParameters3D.create(start, aim_end, 1, [excluded])
+	var query := PhysicsRayQueryParameters3D.create(start, aim_end, 5, [excluded])
 	last_contact = get_world_3d().direct_space_state.intersect_ray(query)
 
 	var target_point: Vector3 = aim_end if last_contact.is_empty() else last_contact.position
@@ -83,7 +83,7 @@ func trigger(source: Vector3, view: Camera3D, excluded: RID, spread_pixels := 0.
 		voice.pitch_scale = randf_range(0.92, 1.08)
 		voice.play()
 		var hit_normal: Vector3 = last_contact.normal
-		if hit_normal.length_squared() > 0.5:
+		if hit_normal.length_squared() > 0.5 and last_contact.collider is StaticBody3D:
 			var mark := marks[mark_cursor]
 			mark_cursor = (mark_cursor + 1) % marks.size()
 			mark.global_transform = Transform3D(Basis(Quaternion(Vector3.UP, hit_normal.normalized())), target_point + hit_normal * 0.003)

@@ -18,6 +18,15 @@ const PROFILE_NAMES := ["potato", "low", "medium", "high", "ultra", "custom"]
 var controls: Dictionary = {}
 var column: VBoxContainer
 var opened := false
+var network_status := Label.new()
+var blue_count := SpinBox.new()
+var red_count := SpinBox.new()
+var address := LineEdit.new()
+var port := SpinBox.new()
+var host_button := Button.new()
+var join_button := Button.new()
+var leave_button := Button.new()
+
 var updating := false
 var previous_pause := false
 var previous_mouse := false
@@ -56,6 +65,8 @@ func toggle_menu() -> void:
 		previous_pause = get_tree().paused
 		previous_mouse = district.player.mouse_captured
 		previous_emulation = Input.emulate_mouse_from_touch
+		district.player.menu_open = true
+		district.player.reset_controls()
 		district.player.move_finger = -1
 		district.player.look_finger = -1
 		district.player.stick_offset = Vector2.ZERO
@@ -64,11 +75,12 @@ func toggle_menu() -> void:
 		district.player.mouse_captured = false
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		Input.emulate_mouse_from_touch = true
-		get_tree().paused = true
+		get_tree().paused = district.arena.mode == "offline"
 		panel.show()
 		overlay.set_active(false)
 	else:
 		panel.hide()
+		district.player.menu_open = false
 		settings.save()
 		Input.emulate_mouse_from_touch = previous_emulation
 		get_tree().paused = previous_pause
@@ -116,6 +128,7 @@ func build_menu() -> void:
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation",8)
 	scroll.add_child(column)
+	build_match_controls()
 	section("DIAGNOSTICS")
 	toggle("overlay","Performance overlay")
 	var start := Button.new()
@@ -274,7 +287,7 @@ func build_benchmark_panel() -> void:
 	benchmark_panel.hide()
 
 func start_benchmark(legacy_suite: bool = false, geometry_suite: bool = true) -> void:
-	if benchmark.active or not opened: return
+	if benchmark.active or not opened or district.arena.mode != "offline": return
 	panel.hide()
 	benchmark_result.text = ""
 	benchmark_cancel.disabled = false
@@ -292,3 +305,51 @@ func finish_benchmark(result: Dictionary) -> void:
 		benchmark_result.text = "%s (%d stages).\nSaved: %s" % [state, result.stages, result.location]
 	else:
 		benchmark_result.text = "%s. Downloads export failed.\nPrivate report: %s" % [state, result.location]
+
+
+func build_match_controls() -> void:
+	section("ARENA / MULTIPLAYER")
+	for control in [blue_count, red_count]:
+		control.min_value = 0
+		control.max_value = district.arena.MAX_BOTS
+		control.step = 1
+		control.value = 5
+		control.value_changed.connect(func(_value: float): district.arena.set_counts(int(blue_count.value), int(red_count.value)))
+	row("Blue NPCs").add_child(blue_count)
+	row("Red NPCs").add_child(red_count)
+	address.placeholder_text = "Host IP (e.g. 192.168.1.10)"
+	column.add_child(address)
+	port.min_value = 1024
+	port.max_value = 65535
+	port.value = district.arena.PORT
+	row("UDP port").add_child(port)
+	host_button.text = "Host listen server"
+	host_button.pressed.connect(func():
+		if district.arena.host(int(port.value)): get_tree().paused = false
+	)
+	column.add_child(host_button)
+	join_button.text = "Join server"
+	join_button.pressed.connect(func():
+		if district.arena.join(address.text, int(port.value)): get_tree().paused = false
+	)
+	column.add_child(join_button)
+	leave_button.text = "Disconnect"
+	leave_button.pressed.connect(func():
+		district.arena.disconnect_session()
+		get_tree().paused = opened
+	)
+	column.add_child(leave_button)
+	network_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(network_status)
+
+func _process(_delta: float) -> void:
+	if not opened: return
+	var arena: Node = district.arena
+	network_status.text = arena.status
+	blue_count.editable = arena.mode != "client"
+	red_count.editable = arena.mode != "client"
+	blue_count.set_value_no_signal(arena.counts[0])
+	red_count.set_value_no_signal(arena.counts[1])
+	host_button.disabled = arena.mode != "offline"
+	join_button.disabled = arena.mode != "offline"
+	leave_button.disabled = arena.mode == "offline"

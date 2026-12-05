@@ -7,6 +7,7 @@ const RUN_EXIT := 0.73
 const RUN_FORWARD_CONE := 0.75
 const SENSITIVITY := 0.003
 const STICK_RADIUS := 62.0
+const ACTION_RADIUS := 40.0
 # V08 iris centers: source Y=7.008, Z=0.411 at 1.78 m model scale.
 # A small forward clearance keeps the first-person near plane out of clothing.
 const EYE_HEIGHT := 1.624
@@ -28,6 +29,9 @@ var camera := Camera3D.new()
 var move_finger := -1
 var look_finger := -1
 var health := 100
+var arena: Node
+var damage_flash := 0.0
+var menu_open := false
 var jump_requested := false
 var fire_finger := -1
 var fire_mouse_held := false
@@ -54,6 +58,8 @@ var use_queued := false
 var reverb := AudioEffectReverb.new()
 
 func _ready() -> void:
+	collision_layer = 4
+	collision_mask = 1
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.32
 	capsule.height = 1.75
@@ -89,6 +95,7 @@ func _ready() -> void:
 	add_child(footstep)
 
 func _physics_process(delta: float) -> void:
+	damage_flash = maxf(0.0, damage_flash - delta * 2.3)
 	var keyboard := Vector2(
 		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
@@ -97,6 +104,16 @@ func _physics_process(delta: float) -> void:
 	var touch_move := stick_offset.normalized() * smoothstep(0.09, RUN_ENTER, touch_strength)
 	var movement := (keyboard + touch_move).limit_length()
 	sprinting = wants_sprint(stick_offset, keyboard, Input.is_physical_key_pressed(KEY_SHIFT))
+	if menu_open or health <= 0:
+		movement = Vector2.ZERO
+		sprinting = false
+		jump_requested = false
+		avatar.fire_preview_held = false
+	if is_instance_valid(arena) and arena.mode == "client":
+		arena.client_input(movement, sprinting, avatar.fire_preview_held and not equipment.inspecting, jump_requested)
+		if not arena.client_ready:
+			movement = Vector2.ZERO
+			jump_requested = false
 	var direction := transform.basis * Vector3(movement.x, 0.0, movement.y)
 	var max_speed := RUN_SPEED if sprinting else WALK_SPEED
 	velocity.x = move_toward(velocity.x, direction.x * max_speed, 11.0 * delta)
@@ -109,7 +126,7 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	update_camera(delta)
 	update_door_focus()
-	if use_queued:
+	if use_queued and (not is_instance_valid(arena) or arena.mode != "client"):
 		use_queued = false
 		if is_instance_valid(focused_door):
 			focused_door.toggle(self)
@@ -121,8 +138,9 @@ func _physics_process(delta: float) -> void:
 	equipment.visible = equipment.inspecting or not avatar.reaching
 
 func _on_preview_pulse() -> void:
-	if not equipment.inspecting and not avatar.reaching:
+	if health > 0 and not menu_open and not equipment.inspecting and not avatar.reaching:
 		environment_pulse.trigger(equipment.visual_effect_position(), camera, get_rid(), avatar.spread_pixels())
+		if is_instance_valid(arena): arena.local_pulse(environment_pulse.last_contact)
 		recoil_angles.x += deg_to_rad(0.26)
 		recoil_angles_vel += Vector3(
 			randf_range(0.22, 0.34),
@@ -169,13 +187,14 @@ func update_door_focus() -> void:
 
 func equipment_button_center() -> Vector2:
 	var screen := get_viewport().get_visible_rect().size
-	return Vector2(screen.x - 64.0, screen.y * 0.5)
+	return Vector2(screen.x - 54.0, screen.y * 0.28)
 
 func fire_button_center() -> Vector2:
-	return Vector2(48, get_viewport().get_visible_rect().size.y * 0.44)
+	var screen := get_viewport().get_visible_rect().size
+	return Vector2(screen.x - 56.0, screen.y * 0.56)
 
 func jump_center() -> Vector2:
-	return fire_button_center() + Vector2(76, 32)
+	return fire_button_center() + Vector2(0, 96)
 
 func weapon_slot() -> Rect2:
 	var size := get_viewport().get_visible_rect().size
@@ -195,7 +214,7 @@ func toggle_equipment_preview() -> void:
 
 func interaction_rect() -> Rect2:
 	var screen := get_viewport().get_visible_rect().size
-	return Rect2(Vector2(screen.x - 170.0, screen.y - 130.0), Vector2(145.0, 56.0))
+	return Rect2(Vector2(screen.x - 255.0, screen.y - 112.0), Vector2(145.0, 56.0))
 
 func wants_sprint(offset: Vector2, keyboard: Vector2, shift: bool) -> bool:
 	# Hysteresis keeps the mode from flickering at the outer ring.
@@ -240,16 +259,17 @@ func _notification(what: int) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _input(event: InputEvent) -> void:
+	if menu_open or health <= 0: return
 	if event is InputEventScreenTouch:
 		touch_seen = true
 		if event.pressed:
-			if event.position.distance_to(jump_center()) <= 32:
+			if event.position.distance_to(jump_center()) <= ACTION_RADIUS:
 				jump_requested = true
 				return
 			if weapon_slot().has_point(event.position):
-				avatar.start_reload()
+				request_reload()
 				return
-			if event.position.distance_to(fire_button_center()) <= 32.0:
+			if event.position.distance_to(fire_button_center()) <= ACTION_RADIUS:
 				if fire_finger == -1:
 					fire_finger = event.index
 					update_fire_preview_input()
@@ -290,7 +310,7 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_SPACE:
 		jump_requested = true
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_R:
-		avatar.start_reload()
+		request_reload()
 	elif event is InputEventKey and event.physical_keycode == KEY_I and event.pressed and not event.echo:
 		toggle_equipment_preview()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -298,13 +318,13 @@ func _input(event: InputEvent) -> void:
 			fire_mouse_held = false
 			update_fire_preview_input()
 			return
-		if not mouse_captured and event.position.distance_to(jump_center()) <= 32:
+		if not mouse_captured and event.position.distance_to(jump_center()) <= ACTION_RADIUS:
 			jump_requested = true
 			return
 		if not mouse_captured and weapon_slot().has_point(event.position):
-			avatar.start_reload()
+			request_reload()
 			return
-		if mouse_captured or event.position.distance_to(fire_button_center()) <= 32.0:
+		if mouse_captured or event.position.distance_to(fire_button_center()) <= ACTION_RADIUS:
 			fire_mouse_held = true
 			update_fire_preview_input()
 			get_viewport().set_input_as_handled()
@@ -324,3 +344,24 @@ func _input(event: InputEvent) -> void:
 func look(relative: Vector2) -> void:
 	rotate_y(-relative.x * SENSITIVITY)
 	view_pitch = clampf(view_pitch - relative.y * SENSITIVITY, -1.45, 1.45)
+
+func request_reload() -> void:
+	avatar.start_reload()
+	if is_instance_valid(arena) and arena.mode == "client": arena.client_reload()
+
+func take_damage(amount: int) -> void:
+	health = maxi(0, health - amount)
+	damage_flash = 1.0
+	if health == 0:
+		collision_layer = 0
+		reset_controls()
+
+func reset_controls() -> void:
+	fire_finger = -1
+	fire_mouse_held = false
+	avatar.fire_preview_held = false
+	move_finger = -1
+	look_finger = -1
+	stick_offset = Vector2.ZERO
+	jump_requested = false
+	use_queued = false

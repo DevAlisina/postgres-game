@@ -1,0 +1,454 @@
+extends Node3D
+## Shared offline/listen-server simulation. Only the authority decides scores,
+## health, spawns, positions and bot behaviour. Clients send bounded inputs.
+const Actor = preload("res://game/match/arena_actor.gd")
+const PORT := 24567
+const MAX_CLIENTS := 7
+const MAX_BOTS := 12
+const TICK := 0.05
+const LAYOUT = preload("res://game/sector07/layout.tres")
+var district: Node3D
+var player: CharacterBody3D
+var grid := AStarGrid2D.new()
+var actors: Dictionary = {}
+var counts := [5, 5]
+var scores := [0, 0]
+var status := "Offline"
+var mode := "offline"
+var elapsed := 0.0
+var local_respawn := 0.0
+var input_frame := 0
+var jump_serial := 0
+var reload_serial := 0
+var local_team := 0
+var client_ready := false
+var last_snapshot := -1
+var snapshot_serial := 0
+var next_id := -1
+var local_tag_cooldown := 0.0
+var has_local_snapshot := false
+var local_spawn := LAYOUT.spawn
+var host_port := PORT
+var host_addresses := ""
+
+func _ready() -> void:
+	name = "Arena"
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	build_grid()
+	multiplayer.peer_connected.connect(_peer_connected)
+	multiplayer.peer_disconnected.connect(_peer_disconnected)
+	multiplayer.connected_to_server.connect(_connected)
+	multiplayer.connection_failed.connect(_failed)
+	multiplayer.server_disconnected.connect(_failed)
+	set_counts(5, 5)
+
+func build_grid() -> void:
+	grid.region = Rect2i(-24, -24, 49, 49)
+	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	grid.update()
+	for x in range(-24, 25):
+		for z in range(-24, 25):
+			for box in LAYOUT.solids:
+				if x >= box[0] - 0.55 and x <= box[1] + 0.55 and z >= box[2] - 0.55 and z <= box[3] + 0.55:
+					grid.set_point_solid(Vector2i(x, z))
+					break
+
+func nearest_cell(pos: Vector3) -> Vector2i:
+	var center := Vector2i(roundi(pos.x), roundi(pos.z)).clamp(Vector2i(-24,-24), Vector2i(24,24))
+	if not grid.is_point_solid(center):
+		return center
+	for radius in range(1, 6):
+		for x in range(-radius, radius + 1):
+			for z in range(-radius, radius + 1):
+				var p := center + Vector2i(x,z)
+				if grid.is_in_boundsv(p) and not grid.is_point_solid(p):
+					return p
+	return Vector2i.ZERO
+
+func spawn_position(team: int, index: int) -> Vector3:
+	var desired := Vector3(float((index % 5) - 2) * 1.5, 0, (20.0 - float(index / 5) * 2.0) * (1.0 if team == 0 else -1.0))
+	var cell := nearest_cell(desired)
+	return Vector3(cell.x, district.ground_height(cell.x, cell.y) + 0.08, cell.y)
+
+func add_actor(id: int, team: int, is_bot: bool, pos: Vector3) -> Node:
+	var unit := Actor.new()
+	unit.name = "Actor_%s" % str(id).replace("-", "bot")
+	unit.participant_id = id
+	unit.team = team
+	unit.bot = is_bot
+	unit.replica = mode == "client"
+	unit.position = pos
+	unit.decision_left = randf_range(0.05, 0.55)
+	unit.action_left = randf_range(0.8, 1.6)
+	add_child(unit)
+	actors[id] = unit
+	return unit
+
+func remove_actor(id: int) -> void:
+	var unit: Node = actors[id]
+	actors.erase(id)
+	remove_child(unit)
+	unit.queue_free()
+
+func set_counts(blue: int, red: int) -> void:
+	if mode == "client": return
+	counts = [clampi(blue, 0, MAX_BOTS), clampi(red, 0, MAX_BOTS)]
+	for team in range(2):
+		var existing: Array = []
+		for id in actors:
+			if actors[id].bot and actors[id].team == team:
+				existing.append(id)
+		while existing.size() > counts[team]:
+			remove_actor(existing.pop_back())
+		while existing.size() < counts[team]:
+			var id := next_id
+			next_id -= 1
+			add_actor(id, team, true, spawn_position(team, existing.size()))
+			existing.append(id)
+
+func host(port: int = PORT) -> bool:
+	if mode != "offline": return false
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_server(port, MAX_CLIENTS)
+	if err != OK:
+		status = "Host failed: " + error_string(err)
+		return false
+	multiplayer.multiplayer_peer = peer
+	mode = "host"
+	var ips := PackedStringArray()
+	for ip in IP.get_local_addresses():
+		if ip.is_valid_ip_address() and ":" not in ip and not ip.begins_with("127."):
+			ips.append(ip)
+	host_port = port
+	host_addresses = ", ".join(ips)
+	update_host_status()
+	return true
+
+func join(address: String, port: int = PORT) -> bool:
+	if mode != "offline" or address.strip_edges().is_empty(): return false
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_client(address.strip_edges(), port)
+	if err != OK:
+		status = "Join failed: " + error_string(err)
+		return false
+	for id in actors.keys():
+		remove_actor(id)
+	mode = "client"
+	client_ready = false
+	last_snapshot = -1
+	has_local_snapshot = false
+	player.reset_controls()
+	player.velocity = Vector3.ZERO
+	multiplayer.multiplayer_peer = peer
+	status = "Connecting..."
+	return true
+
+func disconnect_session() -> void:
+	if mode == "offline": return
+	multiplayer.multiplayer_peer.close()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	for id in actors.keys():
+		remove_actor(id)
+	mode = "offline"
+	status = "Offline"
+	local_team = 0
+	player.health = 100
+	player.reset_controls()
+	player.avatar.rounds = player.avatar.CAPACITY
+	player.avatar.mags = player.avatar.MAX_MAGS
+	player.avatar.reload_left = 0
+	player.collision_layer = 4
+	player.position = LAYOUT.spawn
+	player.velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+	local_respawn = 0
+	scores = [0, 0]
+	set_counts(counts[0], counts[1])
+
+func _failed() -> void:
+	disconnect_session()
+	status = "Connection closed / failed"
+
+func _connected() -> void:
+	status = "Connected; waiting for arena"
+	arena_ready.rpc_id(1)
+
+func update_host_status() -> void:
+	status = "Hosting UDP %d · %d connected\n%s" % [host_port, multiplayer.get_peers().size(), host_addresses]
+
+func _peer_connected(_id: int) -> void:
+	if mode == "host":
+		update_host_status()
+
+func _peer_disconnected(id: int) -> void:
+	if mode == "host" and actors.has(id):
+		remove_actor(id)
+	if mode == "host":
+		update_host_status()
+
+@rpc("any_peer", "call_remote", "reliable")
+func arena_ready() -> void:
+	if mode != "host": return
+	var id := multiplayer.get_remote_sender_id()
+	if id <= 1 or actors.has(id): return
+	var team := 1
+	var humans := [1, 0]
+	for unit in actors.values():
+		if not unit.bot: humans[unit.team] += 1
+	if humans[0] < humans[1]: team = 0
+	add_actor(id, team, false, spawn_position(team, 6 + humans[team]))
+	accept_player.rpc_id(id, team)
+
+@rpc("authority", "call_remote", "reliable")
+func accept_player(team: int) -> void:
+	if mode != "client": return
+	local_team = team
+	client_ready = true
+	status = "Connected · " + ("Blue" if team == 0 else "Red")
+
+@rpc("any_peer", "call_remote", "unreliable_ordered", 1)
+func receive_input(move: Vector2, yaw: float, pitch: float, running: bool, pressed: bool, jump_id: int, reload_id: int) -> void:
+	if mode != "host": return
+	var id := multiplayer.get_remote_sender_id()
+	if not actors.has(id) or actors[id].bot: return
+	if not move.is_finite() or not is_finite(yaw) or not is_finite(pitch): return
+	var unit: Node = actors[id]
+	unit.input_age = 0.0
+	unit.movement = move.limit_length()
+	unit.rotation.y = wrapf(yaw, -PI, PI)
+	unit.pitch = clampf(pitch, -1.45, 1.45)
+	unit.run = running and unit.movement.y < -0.1
+	unit.action = pressed
+	if jump_id != unit.last_jump:
+		unit.jump = true
+		unit.last_jump = jump_id
+	if reload_id != unit.last_reload:
+		unit.reload = true
+		unit.last_reload = reload_id
+
+func client_input(move: Vector2, running: bool, pressed: bool, jumped: bool) -> void:
+	if mode != "client" or not client_ready: return
+	if jumped: jump_serial += 1
+	input_frame += 1
+	if input_frame % 3 == 0 or jumped:
+		receive_input.rpc_id(1, move, player.rotation.y, player.view_pitch, running, pressed, jump_serial, reload_serial)
+
+func client_reload() -> void:
+	reload_serial += 1
+
+func _physics_process(delta: float) -> void:
+	if mode == "offline" and get_tree().paused: return
+	for unit in actors.values():
+		if mode == "client":
+			unit.position = unit.position.lerp(unit.target_position, 1.0 - exp(-16.0 * delta))
+			unit.rotation.y = lerp_angle(unit.rotation.y, unit.target_yaw, 1.0 - exp(-16.0 * delta))
+		elif unit.health <= 0:
+			unit.respawn_left -= delta
+			if unit.respawn_left <= 0:
+				unit.position = spawn_position(unit.team, absi(unit.participant_id) % 10)
+				unit.velocity = Vector3.ZERO
+				unit.health = 100
+				unit.rounds = 30
+				unit.mags = 4
+				unit.reload_left = 0
+				unit.path.clear()
+				unit.movement = Vector2.ZERO
+				unit.action = false
+				unit.jump = false
+				unit.reset_physics_interpolation()
+		elif unit.bot:
+			bot_step(unit, delta)
+		else:
+			remote_step(unit, delta)
+		unit.animate(delta)
+	if mode == "client": return
+	local_tag_cooldown = maxf(0, local_tag_cooldown - delta)
+	if player.health <= 0:
+		local_respawn -= delta
+		if local_respawn <= 0:
+			player.health = 100
+			player.collision_layer = 4
+			player.position = local_spawn
+			player.velocity = Vector3.ZERO
+			player.avatar.rounds = player.avatar.CAPACITY
+			player.avatar.mags = player.avatar.MAX_MAGS
+			player.avatar.reload_left = 0
+			player.reset_physics_interpolation()
+	if mode == "host":
+		elapsed += delta
+		if elapsed >= TICK:
+			elapsed = fmod(elapsed, TICK)
+			broadcast()
+
+func bot_step(unit: Node, delta: float) -> void:
+	unit.decision_left -= delta
+	unit.action_left -= delta
+	if unit.decision_left <= 0:
+		unit.decision_left = randf_range(0.55, 0.85)
+		var target := closest_opponent(unit)
+		var goal: Vector3
+		if is_instance_valid(target):
+			# Vary destination slightly so a team doesn't converge to one cell.
+			var angle := float(absi(unit.participant_id) % 10) * TAU / 10.0
+			goal = target.global_position + Vector3(cos(angle), 0, sin(angle)) * 2.2
+		elif not unit.path.is_empty():
+			var endpoint: Vector2 = unit.path[-1]
+			goal = Vector3(endpoint.x, 0, endpoint.y)
+		else:
+			goal = Vector3(randf_range(-18,18), 0, randf_range(-18,18))
+		unit.path = grid.get_point_path(nearest_cell(unit.position), nearest_cell(goal))
+		if unit.path.size() > 1: unit.path.remove_at(0)
+	var wish := Vector3.ZERO
+	while not unit.path.is_empty():
+		var waypoint := Vector3(unit.path[0].x, unit.position.y, unit.path[0].y)
+		if unit.position.distance_to(waypoint) < 0.35:
+			unit.path.remove_at(0)
+		else:
+			wish = unit.position.direction_to(waypoint)
+			break
+	if unit.action_left <= 0:
+		unit.action_left = randf_range(0.7, 1.3)
+		var target := closest_opponent(unit)
+		if is_instance_valid(target) and unit.position.distance_to(target.position) < 14.0 and clear_view(unit, target):
+			unit.flash = 0.15
+			if randf() < 0.62:
+				damage(target, 8, unit.team)
+			wish = Vector3.ZERO
+	if wish.length_squared() > 0.01:
+		unit.rotation.y = lerp_angle(unit.rotation.y, atan2(-wish.x, -wish.z), minf(1, delta * 7))
+	# Soft spatial separation prevents stacking without expensive avoidance agents.
+	for other in actors.values():
+		if other == unit or other.health <= 0: continue
+		var away: Vector3 = unit.position - other.position
+		away.y = 0
+		if away.length_squared() > 0.001 and away.length_squared() < 0.85:
+			wish += away.normalized() * 0.48
+	move_unit(unit, wish.limit_length() * 2.15, delta, false)
+
+func closest_opponent(unit: Node) -> Node3D:
+	var best: Node3D = null
+	var distance := INF
+	if unit.team != local_team and player.health > 0:
+		best = player
+		distance = unit.position.distance_squared_to(player.position)
+	for other in actors.values():
+		if other.team == unit.team or other.health <= 0: continue
+		var d: float = other.position.distance_squared_to(unit.position)
+		if d < distance:
+			best = other
+			distance = d
+	return best
+
+func clear_view(from: Node3D, target: Node3D) -> bool:
+	var a := from.global_position + Vector3.UP * 1.15
+	var b := target.global_position + Vector3.UP * 1.15
+	var query := PhysicsRayQueryParameters3D.create(a, b, 1, [from.get_rid(), target.get_rid()])
+	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+func move_unit(unit: CharacterBody3D, desired: Vector3, delta: float, jump: bool) -> void:
+	unit.velocity.x = move_toward(unit.velocity.x, desired.x, 11.0 * delta)
+	unit.velocity.z = move_toward(unit.velocity.z, desired.z, 11.0 * delta)
+	if jump and unit.is_on_floor(): unit.velocity.y = 6.2
+	if not unit.is_on_floor(): unit.velocity.y -= 19.0 * delta
+	unit.move_and_slide()
+
+func remote_step(unit: Node, delta: float) -> void:
+	unit.input_age += delta
+	if unit.input_age > 0.3:
+		unit.movement = Vector2.ZERO
+		unit.action = false
+	var wish: Vector3 = unit.basis * Vector3(unit.movement.x, 0, unit.movement.y)
+	move_unit(unit, wish * (3.6 if unit.run else 1.65), delta, unit.jump)
+	unit.jump = false
+	unit.action_left = maxf(0, unit.action_left - delta)
+	if unit.reload_left > 0:
+		unit.reload_left = maxf(0, unit.reload_left - delta)
+		if unit.reload_left == 0:
+			unit.rounds = 30
+			unit.mags -= 1
+	elif unit.mags > 0 and (unit.rounds == 0 or (unit.reload and unit.rounds < 30)):
+		unit.reload_left = 2.4
+	unit.reload = false
+	if unit.action and unit.action_left <= 0 and unit.rounds > 0 and unit.reload_left == 0:
+		unit.action_left = 0.1
+		unit.rounds -= 1
+		unit.flash = 0.12
+		var direction := -Basis(Vector3.UP, unit.rotation.y).z
+		direction = direction * cos(unit.pitch) + Vector3.UP * sin(unit.pitch)
+		var origin: Vector3 = unit.global_position + Vector3.UP * 1.6
+		var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * 60, 5, [unit.get_rid()])
+		var hit := get_world_3d().direct_space_state.intersect_ray(query)
+		if not hit.is_empty(): damage(hit.collider, 12, unit.team)
+
+func local_pulse(contact: Dictionary) -> void:
+	if mode == "client" or player.health <= 0 or local_tag_cooldown > 0: return
+	local_tag_cooldown = 0.085
+	if not contact.is_empty(): damage(contact.collider, 12, local_team)
+
+func damage(target: Node, amount: int, team: int) -> void:
+	if mode == "client": return
+	if target == player:
+		if local_team == team or player.health <= 0: return
+		player.take_damage(amount)
+		if player.health == 0:
+			local_respawn = 2.5
+			scores[team] += 1
+	elif target is Actor and target.team != team and target.health > 0:
+		target.health = maxi(0, target.health - amount)
+		if target.health == 0:
+			target.respawn_left = 2.5
+			target.velocity = Vector3.ZERO
+			scores[team] += 1
+
+func broadcast() -> void:
+	snapshot_serial += 1
+	var states: Array = [[1, local_team, false, player.position, player.rotation.y, player.health, player.avatar.rounds, player.avatar.mags, player.avatar.reload_left, 0.0]]
+	for id in actors:
+		var unit: Node = actors[id]
+		states.append([id, unit.team, unit.bot, unit.position, unit.rotation.y, unit.health, unit.rounds, unit.mags, unit.reload_left, unit.flash])
+	if not multiplayer.get_peers().is_empty():
+		snapshot.rpc(snapshot_serial, states, scores, counts)
+
+@rpc("authority", "call_remote", "unreliable_ordered", 2)
+func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array) -> void:
+	if mode != "client" or not client_ready or serial <= last_snapshot: return
+	last_snapshot = serial
+	scores = tally
+	counts = bot_counts
+	var seen := {}
+	for state in states:
+		var id: int = state[0]
+		if id == multiplayer.get_unique_id():
+			if player.health > state[5]: player.take_damage(player.health - state[5])
+			var revived: bool = player.health == 0 and state[5] > 0
+			player.health = state[5]
+			player.collision_layer = 4 if player.health > 0 else 0
+			var server_pos: Vector3 = state[3]
+			if not has_local_snapshot or revived or player.position.distance_to(server_pos) > 2.0:
+				player.position = server_pos
+				player.velocity = Vector3.ZERO
+				player.reset_physics_interpolation()
+			else:
+				player.position = player.position.lerp(server_pos, 0.32)
+			has_local_snapshot = true
+			player.avatar.rounds = state[6]
+			player.avatar.mags = state[7]
+			if state[8] > 0:
+				player.avatar.reload_duration = 2.4
+				player.avatar.reload_left = state[8]
+			elif player.avatar.reload_left > 0:
+				player.avatar.reload_left = 0
+			continue
+		seen[id] = true
+		if not actors.has(id):
+			add_actor(id, state[1], state[2], state[3])
+		var unit: Node = actors[id]
+		if unit.position.distance_to(state[3]) > 5.0:
+			unit.position = state[3]
+			unit.reset_physics_interpolation()
+		unit.target_position = state[3]
+		unit.target_yaw = state[4]
+		unit.health = state[5]
+		unit.flash = state[9]
+	for id in actors.keys():
+		if not seen.has(id): remove_actor(id)

@@ -13,6 +13,14 @@ func _draw() -> void:
 	var equipment_center: Vector2 = player.equipment_button_center()
 	var active: bool = player.equipment.inspecting
 	draw_health_row(Vector2(16, 16), player.health, 100)
+	if is_instance_valid(player.arena):
+		var tally: Array = player.arena.scores
+		var team: int = player.arena.local_team
+		draw_string(ThemeDB.fallback_font, Vector2(center.x - 100, 24), "BLUE %d" % tally[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("#68bcff"))
+		draw_string(ThemeDB.fallback_font, Vector2(center.x + 24, 24), "%d RED" % tally[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("#ff777c"))
+		draw_string(ThemeDB.fallback_font, Vector2(16, 54), "TEAM: " + ("BLUE" if team == 0 else "RED"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+		if player.health <= 0:
+			draw_string(ThemeDB.fallback_font, center + Vector2(-90,-45), "Rejoining arena…", HORIZONTAL_ALIGNMENT_CENTER, 180, 21, Color.WHITE)
 	var slot: Rect2 = player.weapon_slot()
 	draw_rect(slot, Color("#13202bed"))
 	draw_rect(Rect2(slot.position, Vector2(3, slot.size.y)), Color("#75d6cf"))
@@ -29,20 +37,19 @@ func _draw() -> void:
 		draw_string(ThemeDB.fallback_font, slot.position + Vector2(12,39), "Reload  %.1f s" % a.reload_left,HORIZONTAL_ALIGNMENT_LEFT,-1,13)
 		draw_rect(Rect2(slot.position + Vector2(0,44),Vector2(slot.size.x*(1-a.reload_left/a.reload_duration),3)),Color("#75d6cf"))
 	var jump: Vector2 = player.jump_center()
-	draw_circle(jump, 32, Color("#13202bd9"))
-	draw_arc(jump,32,0,TAU,48,Color("#b4c5ce"),2,true)
+	draw_circle(jump, player.ACTION_RADIUS, Color("#13202bd9"))
+	draw_arc(jump,player.ACTION_RADIUS,0,TAU,48,Color("#b4c5ce"),2,true)
 	draw_polyline(PackedVector2Array([jump+Vector2(-10,3),jump+Vector2(0,-8),jump+Vector2(10,3)]),Color.WHITE,2,true)
 	var fire_center: Vector2 = player.fire_button_center()
 	var fire_color := Color("#75d6cf") if player.avatar.preview_time >= 0.0 else Color("#b4c5ce")
 	if active or player.avatar.reaching:
 		fire_color.a = 0.35
-	draw_circle(fire_center, 32, Color(0.04, 0.08, 0.1, 0.82), true, -1, true)
-	draw_arc(fire_center, 32, 0, TAU, 48, fire_color, 2, true)
+	draw_circle(fire_center, player.ACTION_RADIUS, Color(0.04, 0.08, 0.1, 0.82), true, -1, true)
+	draw_arc(fire_center, player.ACTION_RADIUS, 0, TAU, 48, fire_color, 2, true)
 	draw_arc(fire_center, 9, 0, TAU, 32, fire_color, 2, true)
 	for axis in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 		draw_line(fire_center + axis * 6, fire_center + axis * 14, fire_color, 2, true)
-	draw_string(ThemeDB.fallback_font, fire_center + Vector2(-40,55),
-		"Fire · %d/s" % int(player.avatar.SHOTS_PER_SECOND), HORIZONTAL_ALIGNMENT_CENTER, 80, 13, fire_color)
+
 	draw_circle(equipment_center, 32.0, Color(0.04, 0.08, 0.1, 0.82), true, -1.0, true)
 	draw_arc(equipment_center, 32.0, 0.0, TAU, 48,
 		Color("#75d6cf") if active else Color("#b4c5ce"), 2.0, true)
@@ -85,6 +92,15 @@ func _draw() -> void:
 			hint(screen, "Left drag: walk / outer forward: run    /    Right drag: look")
 	elif not player.mouse_captured:
 		hint(screen, "Click to look    /    WASD walk / Shift + W run    /    Esc settings")
+
+	if player.damage_flash > 0:
+		var strength: float = player.damage_flash
+		# Stylized, non-graphic screen-edge pulse, fading toward the centre.
+		for i in range(16):
+			var t := float(i) / 16.0
+			var inset := t * 48.0
+			var ink := Color(0.9, 0.12, 0.18, strength * (1.0 - t) * 0.065)
+			draw_rect(Rect2(Vector2(inset, inset), screen - Vector2.ONE * inset * 2.0), ink, false, 7.0)
 
 func hint(screen: Vector2, message: String) -> void:
 	var font := ThemeDB.fallback_font
