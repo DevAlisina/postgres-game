@@ -24,6 +24,12 @@ func verify() -> void:
 				remote = arena.actors.values()[0]
 				break
 		assert(is_instance_valid(remote))
+		# The new round warmup confines participants to their spawn area.
+		# Wait for the actual authoritative phase before relocating the test actor.
+		for i in range(900):
+			if arena.round_phase == "live": break
+			await physics_frame
+		assert(arena.round_phase == "live", "Host warmup did not finish")
 		var door: Node = scene.doors["0_00"]
 		remote.position = door.position+Vector3(0,0,1.85)
 		remote.reset_physics_interpolation()
@@ -63,6 +69,11 @@ func verify() -> void:
 			if arena.client_ready and arena.has_local_snapshot and not scene.get_node("PauseMenu").connecting: break
 		assert(arena.client_ready and arena.has_local_snapshot and not scene.player.menu_open)
 		assert(not scene.doors["0_01"].opened,"Late join must receive current door state")
+		# The client must receive the same live phase before testing a distant door.
+		for i in range(900):
+			if arena.round_phase == "live": break
+			await physics_frame
+		assert(arena.round_phase == "live", "Client did not receive live round phase")
 		var door: Node = scene.doors["0_00"]
 		for i in range(180):
 			await physics_frame

@@ -110,6 +110,7 @@ jobs:
           timeout 60s godot --headless --path . --script tools/arena_smoke.gd
           timeout 30s godot --headless --path . --script tools/arena_effects_smoke.gd
           timeout 60s godot --headless --path . --script tools/menu_smoke.gd
+          timeout 45s godot --headless --path . --script tools/round_smoke.gd
           bash tools/run_listen_smoke.sh
           godot --headless --path . --quit-after 10 2>&1 | tee "$RUNNER_TEMP/godot-smoke.log"
           if grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script' "$RUNNER_TEMP/godot-smoke.log"; then
