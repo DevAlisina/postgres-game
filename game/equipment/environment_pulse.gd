@@ -2,6 +2,7 @@ extends Node3D
 ## Virtual ballistic raycast with muzzle flash, tracer and surface sparks.
 ## Rendering and the instantaneous environment query remain separate.
 const Flash = preload("res://game/equipment/preview_flash.gd")
+const Audio = preload("res://game/audio/arena_audio.gd")
 const REACH := 60.0
 const METAL_IMPACT = preload("res://game/audio/impact-metal.wav")
 const GRIT_IMPACT = preload("res://game/audio/impact-grit.wav")
@@ -9,7 +10,6 @@ var impact_voices: Array[AudioStreamPlayer3D] = []
 var marks: Array[MeshInstance3D] = []
 var mark_cursor := 0
 var next_impact := 0
-var shot_audio := AudioStreamPlayer3D.new()
 var source_flash := Flash.new()
 var surface_flash := Flash.new()
 var last_contact: Dictionary = {}
@@ -30,27 +30,19 @@ func _ready() -> void:
 		mark.top_level = true
 		mark.hide()
 		marks.append(mark)
-	var variations := AudioStreamRandomizer.new()
-	for clip in [preload("res://game/audio/r03-shot.wav"), preload("res://game/audio/r03-crack.wav"), preload("res://game/audio/r03-thump.wav")]:
-		variations.add_stream(-1, clip)
-	variations.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
-	variations.random_pitch = 1.04
-	shot_audio.stream = variations
+	Audio.ensure_buses()
 	for i in range(4):
 		var voice := AudioStreamPlayer3D.new()
 		voice.volume_db = -13
 		add_child(voice)
 		voice.top_level = true
 		impact_voices.append(voice)
-	shot_audio.max_polyphony = 6
-	shot_audio.volume_db = -9
-	add_child(shot_audio)
 	add_child(source_flash)
 	add_child(surface_flash)
 	source_flash.top_level = true
 	surface_flash.top_level = true
 
-func trigger(source: Vector3, view: Camera3D, excluded: RID, spread_pixels := 0.0) -> void:
+func trigger(source: Vector3, view: Camera3D, excluded: RID, spread_pixels := 0.0, weapon := 0) -> void:
 	var start := view.global_position
 	var offset := Vector2.RIGHT.rotated(randf() * TAU) * sqrt(randf()) * spread_pixels
 	var screen_center := view.get_viewport().get_visible_rect().get_center()
@@ -68,8 +60,7 @@ func trigger(source: Vector3, view: Camera3D, excluded: RID, spread_pixels := 0.
 		last_contact = obstruction
 		target_point = obstruction.position
 	var shot_dir := source.direction_to(target_point)
-	shot_audio.global_position = source
-	shot_audio.play()
+	if DisplayServer.get_name() != "headless": Audio.play_at(self,source,Audio.shot(weapon),-12,30)
 	source_flash.show_pulse(source, Color(1.0, 0.73, 0.22), 0.13, 0.045,
 		Flash.Mode.MUZZLE, shot_dir)
 
@@ -80,6 +71,7 @@ func trigger(source: Vector3, view: Camera3D, excluded: RID, spread_pixels := 0.
 		next_impact = (next_impact + 1) % impact_voices.size()
 		voice.global_position = last_contact.position
 		voice.stream = METAL_IMPACT if metal else GRIT_IMPACT
+		voice.bus = Audio.spatial_bus(self,last_contact.position)
 		voice.pitch_scale = randf_range(0.92, 1.08)
 		voice.play()
 		var hit_normal: Vector3 = last_contact.normal

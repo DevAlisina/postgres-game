@@ -166,6 +166,8 @@ func build_menu() -> void:
 		sync_controls()
 		settings.save()
 	)
+	section("ACCESSIBILITY")
+	toggle("reduced_flash","Darkened flash effect")
 	section("DISPLAY & RENDERING")
 	choice("scale","Render resolution",["50%","67%","75%","80%","90%","100% Native"],[0.5,0.67,0.75,0.8,0.9,1.0])
 	choice("msaa","MSAA 3D",["Off","2x","4x","8x"],[0,1,2,3])

@@ -11,6 +11,7 @@ var handle := Node3D.new()
 var close_guard: Node3D
 var participants: Node3D
 var sound := AudioStreamPlayer3D.new()
+const Audio = preload("res://game/audio/arena_audio.gd")
 
 func setup(hinge: Vector3, leaf_width: float, facing: float, finish: Material, trim: Material) -> void:
 	position = hinge
@@ -58,7 +59,7 @@ func toggle(player: Node3D) -> void:
 		target_angle = closed_angle + side * SWING if is_nan(preferred_open_angle) else preferred_open_angle
 	opened = not opened
 	if DisplayServer.get_name() != "headless":
-		sound.play()
+		Audio.play_at(self,handle.global_position,sound.stream,-8,12)
 
 func apply_state(is_open: bool, angle: float, immediate: bool = false) -> void:
 	opened = is_open
@@ -67,7 +68,7 @@ func apply_state(is_open: bool, angle: float, immediate: bool = false) -> void:
 	if immediate:
 		rotation.y = angle
 	elif DisplayServer.get_name() != "headless":
-		sound.play()
+		Audio.play_at(self,handle.global_position,sound.stream,-8,12)
 
 func is_sweep_clear(candidate: float) -> bool:
 	var guards: Array = []

@@ -30,6 +30,11 @@ var move_finger := -1
 var look_finger := -1
 var death_time := 0.0
 var blind := 0.0
+var reduced_flash := false
+var smoke_cover := 0.0
+var reload_sound_phase := 0
+var last_audio_impairment := 0.0
+const Audio = preload("res://game/audio/arena_audio.gd")
 var throwable := 0
 var health := 100
 var arena: Node
@@ -82,6 +87,8 @@ func _ready() -> void:
 	equipment.setup(avatar.equipment_anchor, camera)
 	add_child(environment_pulse)
 	avatar.preview_pulse.connect(_on_preview_pulse)
+	Audio.ensure_buses()
+	Audio.impairment(0)
 	footstep.volume_db = -13
 	var bus_index := AudioServer.get_bus_index("Footsteps")
 	if bus_index < 0:
@@ -94,11 +101,17 @@ func _ready() -> void:
 	reverb.room_size = 0.53
 	reverb.damping = 0.54
 	reverb.wet = 0.0
+	AudioServer.set_bus_send(bus_index,Audio.WORLD_BUS)
 	footstep.bus = "Footsteps"
 	add_child(footstep)
 
 func _physics_process(delta: float) -> void:
 	blind = maxf(0,blind-delta)
+	if health <= 0: blind = 0
+	var impairment := flash_strength()
+	if not is_equal_approx(impairment,last_audio_impairment):
+		Audio.impairment(impairment)
+		last_audio_impairment = impairment
 	death_time = death_time+delta if health <= 0 else 0.0
 	avatar.visible = death_time < 0.85
 	damage_flash = maxf(0.0, damage_flash - delta * 1.65)
@@ -144,6 +157,10 @@ func _physics_process(delta: float) -> void:
 	environment_pulse.advance(delta)
 	avatar.pose(delta, global_basis.inverse() * get_real_velocity(), is_on_floor(), sprinting)
 	equipment.pose_magazine(avatar.reload_left, avatar.reload_duration)
+	var phase := Audio.reload_phase(avatar.reload_left,avatar.reload_duration,reload_sound_phase) if health > 0 else 0
+	if phase > reload_sound_phase:
+		Audio.play_at(self,equipment.global_position,Audio.gear_phase(avatar.weapon,phase),-14,16)
+	reload_sound_phase = phase
 	equipment.visible = death_time < 0.85 and (equipment.inspecting or not avatar.reaching)
 	if health <= 0:
 		var fall := smoothstep(0,0.65,death_time)
@@ -152,7 +169,7 @@ func _physics_process(delta: float) -> void:
 
 func _on_preview_pulse() -> void:
 	if health > 0 and not menu_open and not equipment.inspecting and not avatar.reaching:
-		environment_pulse.trigger(equipment.visual_effect_position(), camera, get_rid(), avatar.spread_pixels())
+		environment_pulse.trigger(equipment.visual_effect_position(), camera, get_rid(), avatar.spread_pixels(),avatar.weapon)
 		if is_instance_valid(arena): arena.local_pulse(environment_pulse.last_contact)
 		recoil_angles.x += deg_to_rad(0.26)
 		recoil_angles_vel += Vector3(
@@ -400,3 +417,12 @@ func reset_controls() -> void:
 
 func gear_button(i: int) -> Rect2:
 	return Rect2(Vector2(12+i*88,get_viewport().get_visible_rect().size.y*0.28),Vector2(84,38))
+
+func apply_flash(duration: float) -> void:
+	if health > 0: blind = maxf(blind,duration)
+
+func flash_strength() -> float:
+	return smoothstep(0.0,2.8,blind)
+
+func _exit_tree() -> void:
+	Audio.impairment(0)

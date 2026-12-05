@@ -108,6 +108,7 @@ jobs:
           timeout 45s godot --headless --path . --script tools/equipment_smoke.gd
           timeout 45s godot --headless --path . --script tools/test_environment_pulse.gd
           timeout 60s godot --headless --path . --script tools/arena_smoke.gd
+          timeout 30s godot --headless --path . --script tools/arena_effects_smoke.gd
           timeout 60s godot --headless --path . --script tools/menu_smoke.gd
           bash tools/run_listen_smoke.sh
           godot --headless --path . --quit-after 10 2>&1 | tee "$RUNNER_TEMP/godot-smoke.log"

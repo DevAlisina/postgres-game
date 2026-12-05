@@ -31,6 +31,13 @@ func verify() -> void:
 		arena.start_unit_reload(remote)
 		scene.player.avatar.reach_for(null)
 		arena.damage(remote, 18, 0)
+		var flash_at: Vector3 = remote.global_position + Vector3(.15,1.0,0)
+		arena.burst(2,flash_at,0)
+		arena.burst.rpc(2,flash_at,0)
+		assert(remote.blind == arena.FLASH_DURATION)
+		arena.burst(1,remote.global_position,0)
+		arena.burst.rpc(1,remote.global_position,0)
+		arena.emit_audio(0,1,scene.player.global_position,3)
 		for i in range(90): await physics_frame
 		print("PASS: host spawned and simulated client")
 		arena.disconnect_session()
@@ -68,6 +75,13 @@ func verify() -> void:
 			if arena.counts == [1,2] and scene.player.health < 100: break
 		assert(arena.counts == [1,2])
 		assert(scene.player.health < 100)
+		# Reliable effects may follow the snapshot on a different channel.
+		for i in range(30):
+			if scene.player.blind > 0 and arena.received_audio_events > 0 and arena.clouds.any(func(c): return c.kind == 1): break
+			await physics_frame
+		assert(scene.player.blind > 3.0 and scene.player.blind <= 5.0,"Targeted flash must reach the affected LAN player")
+		assert(arena.clouds.any(func(c): return c.kind == 1),"Smoke must reach the client")
+		assert(arena.received_audio_events > 0,"Reliable audio event must reach the client")
 		assert(arena.actors.size() == 4)
 		assert(scene.player.avatar.reload_duration == 3.0 and scene.player.avatar.reload_left > 0.0)
 		var host_actor: Node = arena.actors[1]

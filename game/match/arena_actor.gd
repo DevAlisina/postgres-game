@@ -2,10 +2,12 @@ extends CharacterBody3D
 ## Lightweight third-person arena participant using the shared Explorer pose controller.
 const Explorer = preload("res://game/character/explorer.gd")
 const EquipmentPreview = preload("res://game/equipment/equipment_preview.gd")
-const ACTION_AUDIO = preload("res://game/audio/r03-shot.wav")
+const Audio = preload("res://game/audio/arena_audio.gd")
 var avatar := Explorer.new()
 var equipment := EquipmentPreview.new()
-var visual_audio := AudioStreamPlayer3D.new()
+var footstep_distance := 0.0
+var reload_sound_phase := 0
+var blind := 0.0
 var snapshot_velocity := Vector3.ZERO
 var snapshot_grounded := true
 var visual_ready := false
@@ -70,11 +72,7 @@ func _ready() -> void:
 	animator = avatar.animator
 	equipment.third_person = true
 	avatar.equipment_anchor.add_child(equipment)
-	visual_audio.stream = ACTION_AUDIO
-	visual_audio.max_distance = 28.0
-	visual_audio.volume_db = -19.0
-	visual_audio.max_polyphony = 2
-	add_child(visual_audio)
+	Audio.ensure_buses()
 	marker.text = "BLUE" if team == 0 else "RED"
 	marker.modulate = Color("#68bcff") if team == 0 else Color("#ff777c")
 	marker.position.y = 2.02
@@ -151,10 +149,21 @@ func animate(delta: float) -> void:
 		seen_reach_event = reach_event
 		return
 	if not was_alive:
+		# Clips omit immutable Hips/Neck rotation tracks. Restore every edited bone
+		# before resuming the mixer, otherwise each death compounds those rotations.
+		for idx in fall_start:
+			avatar.skeleton.set_bone_pose_rotation(idx,fall_start[idx])
+		fall_start.clear()
 		fall_time = 0
 		avatar.rotation.z = 0
 		avatar.position.y = 0
 		avatar.reaching = false
+		avatar.active_clip = "Idle"
+		animator.play("Idle")
+		animator.seek(0.0,true)
+		avatar.reset_physics_interpolation()
+		footstep_distance = 0.0
+		reload_sound_phase = 0
 		avatar.update_carry_pose()
 		avatar.reset_equipment_motion()
 		was_alive = true
@@ -163,6 +172,7 @@ func animate(delta: float) -> void:
 	var world_velocity := snapshot_velocity if replica else get_real_velocity()
 	var local_velocity := global_basis.inverse() * world_velocity
 	var grounded := snapshot_grounded if replica else is_on_floor()
+	update_movement_audio(delta,world_velocity,grounded)
 	visual_hold = maxf(0.0, visual_hold - delta)
 	if seen_reach_event < 0:
 		seen_reach_event = reach_event
@@ -177,9 +187,6 @@ func animate(delta: float) -> void:
 		avatar.visual_pulse()
 		visual_hold = 0.28
 		flash = 0.12
-		if DisplayServer.get_name() != "headless":
-			visual_audio.global_position = equipment.visual_effect_position()
-			visual_audio.play()
 	avatar.replica_ready = (visual_ready or visual_hold > 0.0) and not inspect_pose
 	avatar.replica_inspecting = inspect_pose
 	avatar.reload_left = reload_left
@@ -188,8 +195,22 @@ func animate(delta: float) -> void:
 	# The first-person camera preview becomes a held third-person pose.
 	equipment.visible = not avatar.reaching
 	equipment.pose_magazine(reload_left, reload_duration)
+	var phase := Audio.reload_phase(reload_left,reload_duration,reload_sound_phase)
+	if phase > reload_sound_phase:
+		Audio.play_at(self,equipment.global_position,Audio.gear_phase(avatar.weapon,phase),-19,14)
+	reload_sound_phase = phase
 	flash = maxf(0.0, flash - delta)
 	indicator.global_position = equipment.visual_effect_position()
 	indicator.visible = flash > 0.0 and equipment.visible
 	if replica:
 		reload_left = maxf(0.0, reload_left - delta)
+
+func update_movement_audio(delta: float, motion: Vector3, grounded: bool) -> void:
+	var speed := Vector2(motion.x,motion.z).length()
+	if not grounded or speed < .45:
+		footstep_distance = 0
+		return
+	footstep_distance += speed*delta
+	if footstep_distance >= (.92 if run else .61):
+		footstep_distance = 0
+		Audio.footstep(self,global_position+Vector3.UP*.07)

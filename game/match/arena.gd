@@ -2,6 +2,9 @@ extends Node3D
 ## Shared offline/listen-server simulation. Only the authority decides scores,
 ## health, spawns, positions and bot behaviour. Clients send bounded inputs.
 const Actor = preload("res://game/match/arena_actor.gd")
+const SmokeVolume = preload("res://game/effects/smoke_volume.gd")
+const Audio = preload("res://game/audio/arena_audio.gd")
+const FLASH_DURATION := 5.0
 const Discovery = preload("res://game/match/lan_discovery.gd")
 var discovery := Discovery.new()
 const PORT := 24567
@@ -26,6 +29,7 @@ var local_team := 0
 var client_ready := false
 var last_snapshot := -1
 var snapshot_serial := 0
+var received_audio_events := 0
 var next_id := -1
 var local_tag_cooldown := 0.0
 var has_local_snapshot := false
@@ -153,6 +157,13 @@ func disconnect_session() -> void:
 	status = "Offline"
 	local_team = 0
 	player.health = 100
+	player.blind = 0
+	player.smoke_cover = 0
+	for cloud in clouds: cloud.node.queue_free()
+	clouds.clear()
+	for projectile in projectiles: projectile.node.queue_free()
+	projectiles.clear()
+	Audio.impairment(0)
 	player.reset_controls()
 	player.avatar.rounds = player.avatar.CAPACITY
 	player.avatar.mags = player.avatar.MAX_MAGS
@@ -205,6 +216,8 @@ func arena_ready(client_map: String) -> void:
 	for door_id in district.doors:
 		var door: Node = district.doors[door_id]
 		door_state.rpc_id(id, door_id, door.opened, door.target_angle, true)
+	for cloud in clouds:
+		if cloud.kind == 1: sync_smoke.rpc_id(id, cloud.node.global_position, cloud.time)
 
 @rpc("authority", "call_remote", "reliable")
 func require_map(map_id: String) -> void:
@@ -298,7 +311,12 @@ func client_reload() -> void:
 func _physics_process(delta: float) -> void:
 	if mode == "offline" and get_tree().paused: return
 	step_effects(delta)
+	player.smoke_cover = 0
+	for cloud in clouds:
+		if cloud.kind == 1:
+			player.smoke_cover = maxf(player.smoke_cover,cloud.node.coverage_at(player.camera.global_position))
 	for unit in actors.values():
+		unit.blind = maxf(0,unit.blind-delta)
 		if mode == "client":
 			unit.position = unit.position.lerp(unit.target_position, 1.0 - exp(-16.0 * delta))
 			unit.rotation.y = lerp_angle(unit.rotation.y, unit.target_yaw, 1.0 - exp(-16.0 * delta))
@@ -308,6 +326,7 @@ func _physics_process(delta: float) -> void:
 				unit.position = spawn_position(unit.team, absi(unit.participant_id) % 10)
 				unit.velocity = Vector3.ZERO
 				unit.health = 100
+				unit.blind = 0
 				unit.rounds = unit.avatar.CAPACITY
 				unit.mags = 4
 				unit.reload_left = 0
@@ -332,6 +351,7 @@ func _physics_process(delta: float) -> void:
 		local_respawn -= delta
 		if local_respawn <= 0:
 			player.health = 100
+			player.blind = 0
 			player.collision_layer = 4
 			player.position = local_spawn
 			player.velocity = Vector3.ZERO
@@ -346,6 +366,10 @@ func _physics_process(delta: float) -> void:
 			broadcast()
 
 func bot_step(unit: Node, delta: float) -> void:
+	if unit.blind > 0:
+		unit.visual_ready = false
+		move_unit(unit,Vector3.ZERO,delta,false)
+		return
 	advance_reload(unit, delta)
 	unit.run = true
 	unit.visual_ready = false
@@ -399,6 +423,7 @@ func bot_step(unit: Node, delta: float) -> void:
 		if unit.reload_left <= 0 and unit.rounds > 0 and is_instance_valid(target) and unit.position.distance_to(target.position) < 14.0 and clear_view(unit, target):
 			unit.rounds -= 1
 			unit.note_pulse()
+			emit_audio(0,unit.participant_id,unit.equipment.visual_effect_position(),unit.avatar.weapon)
 			if randf() < 0.62:
 				damage(target, 8, unit.team)
 			wish = Vector3.ZERO
@@ -432,7 +457,7 @@ func clear_view(from: Node3D, target: Node3D) -> bool:
 	var a := from.global_position + Vector3.UP * 1.15
 	var b := target.global_position + Vector3.UP * 1.15
 	for cloud in clouds:
-		if cloud.kind == 1 and Geometry3D.get_closest_point_to_segment(cloud.node.position,a,b).distance_to(cloud.node.position) < 2.3: return false
+		if cloud.kind == 1 and cloud.node.blocks_view(a,b): return false
 	var query := PhysicsRayQueryParameters3D.create(a, b, 1, [from.get_rid(), target.get_rid()])
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
@@ -461,12 +486,16 @@ func remote_step(unit: Node, delta: float) -> void:
 		unit.action_left = Gear.ITEMS[unit.avatar.weapon][2]
 		unit.rounds -= 1
 		unit.note_pulse()
+		emit_audio(0,unit.participant_id,unit.equipment.visual_effect_position(),unit.avatar.weapon)
 		var direction := -Basis(Vector3.UP, unit.rotation.y).z
 		direction = direction * cos(unit.pitch) + Vector3.UP * sin(unit.pitch)
 		var origin: Vector3 = unit.global_position + Vector3.UP * 1.6
 		var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * 60, 5, [unit.get_rid()])
 		var hit := get_world_3d().direct_space_state.intersect_ray(query)
-		if not hit.is_empty(): damage(hit.collider, Gear.ITEMS[unit.avatar.weapon][3], unit.team)
+		if not hit.is_empty():
+			damage(hit.collider, Gear.ITEMS[unit.avatar.weapon][3], unit.team)
+			if hit.collider is StaticBody3D:
+				emit_audio(1 if hit.collider.get_meta("surface_sound","") == "metal" else 2,unit.participant_id,hit.position,0)
 		extra_pellets(unit,origin,direction,unit.team)
 
 func start_unit_reload(unit: Node) -> void:
@@ -484,7 +513,11 @@ func advance_reload(unit: Node, delta: float) -> void:
 func local_pulse(contact: Dictionary) -> void:
 	if mode == "client" or player.health <= 0 or local_tag_cooldown > 0: return
 	local_tag_cooldown = maxf(0.01,float(Gear.ITEMS[player.avatar.weapon][2])-0.02)
-	if not contact.is_empty(): damage(contact.collider, Gear.ITEMS[player.avatar.weapon][3], local_team)
+	emit_audio(0,1,player.equipment.visual_effect_position(),player.avatar.weapon)
+	if not contact.is_empty():
+		damage(contact.collider, Gear.ITEMS[player.avatar.weapon][3], local_team)
+		if contact.collider is StaticBody3D:
+			emit_audio(1 if contact.collider.get_meta("surface_sound","") == "metal" else 2,1,contact.position,0)
 	extra_pellets(player,player.camera.global_position,-player.camera.global_basis.z,local_team)
 
 func damage(target: Node, amount: int, team: int) -> void:
@@ -543,6 +576,7 @@ func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array, angle
 			if player.health > state[5]: player.take_damage(player.health - state[5])
 			var revived: bool = player.health == 0 and state[5] > 0
 			player.health = state[5]
+			if revived: player.blind = 0
 			player.collision_layer = 4 if player.health > 0 else 0
 			var server_pos: Vector3 = state[3]
 			if not has_local_snapshot or revived or player.position.distance_to(server_pos) > 2.0:
@@ -660,11 +694,13 @@ func sphere(color: Color,radius: float,pos: Vector3) -> MeshInstance3D:
 
 @rpc("authority","reliable")
 func show_throw(kind: int,pos: Vector3,v: Vector3,team_id: int) -> void:
+	if mode == "client" and not client_ready: return
 	var scene := load("res://game/equipment/studio/%s.glb" % ["Frag","Smoke","Flash"][kind]) as PackedScene
 	var prop := scene.instantiate() as Node3D
 	add_child(prop)
 	prop.position = pos
 	projectiles.append({"node":prop,"v":v,"time":1.3,"kind":kind,"team":team_id})
+	Audio.play_at(self,pos,Audio.stream("throw"),-20,14)
 
 func step_effects(delta: float) -> void:
 	for p in projectiles.duplicate():
@@ -680,21 +716,32 @@ func step_effects(delta: float) -> void:
 		p.time -= delta
 		if p.time <= 0:
 			if mode != "client":
-				burst(p.kind,n.position,p.team)
-				if mode == "host": burst.rpc(p.kind,n.position,p.team)
+				var at := n.global_position
+				if p.kind == 1:
+					var ground := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at+Vector3.UP*.1,at-Vector3.UP*3,1))
+					if not ground.is_empty(): at = ground.position
+				burst(p.kind,at,p.team)
+				if mode == "host": burst.rpc(p.kind,at,p.team)
 			n.queue_free()
 			projectiles.erase(p)
 	for cloud in clouds.duplicate():
 		cloud.time -= delta
-		if cloud.kind == 1: cloud.node.rotate_y(delta*0.14)
-		cloud.node.scale = Vector3.ONE * clampf((cloud.life-cloud.time)*6,0.1,1.0)
+		if cloud.kind == 1:
+			cloud.node.update_age(cloud.life-cloud.time)
+		else:
+			cloud.node.scale = Vector3.ONE * clampf((cloud.life-cloud.time)*6,0.1,1.0)
 		if cloud.time <= 0:
 			cloud.node.queue_free()
 			clouds.erase(cloud)
 
 @rpc("authority","reliable")
 func burst(kind: int,pos: Vector3,team_id: int) -> void:
-	var life := 5.0 if kind == 1 else 0.22
+	if mode == "client" and not client_ready: return
+	Audio.play_at(self,pos,Audio.stream(["frag","smoke","flash"][kind]),-14,30 if kind != 1 else 16)
+	if kind == 1:
+		spawn_smoke(pos,SmokeVolume.LIFE)
+		return
+	var life := 0.22
 	var tint: Color = [Color(1,0.44,0.12,0.48),Color(0.42,0.48,0.52,0.9),Color(1,0.97,0.8,0.65)][kind]
 	var effect := Node3D.new()
 	add_child(effect)
@@ -709,23 +756,59 @@ func burst(kind: int,pos: Vector3,team_id: int) -> void:
 		var light := OmniLight3D.new()
 		light.light_color = tint
 		light.omni_range = 6
-		light.light_energy = 2.3 if kind==2 else 1.4
+		light.light_energy = (.35 if player.reduced_flash else .85) if kind==2 else 1.4
 		effect.add_child(light)
 	clouds.append({"node":effect,"time":life,"life":life,"kind":kind})
-	if kind == 1: return
+	if mode == "client": return
 	var units := actors.values()
 	units.append(player)
 	for unit in units:
+		if unit.health <= 0: continue
 		var eye: Vector3 = unit.position+Vector3.UP
 		var distance := eye.distance_to(pos)
 		if distance > 5 or not get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(pos,eye,1)).is_empty(): continue
 		if kind == 2:
-			if unit == player: player.blind = maxf(player.blind,2.0-distance*0.25)
-			elif mode != "client": unit.action_left = maxf(unit.action_left,1.7)
-		elif mode != "client": damage(unit,roundi(48*(1-distance/5)),team_id)
+			if unit == player:
+				player.apply_flash(FLASH_DURATION)
+			else:
+				unit.blind = FLASH_DURATION
+				if mode == "host" and not unit.bot:
+					flash_player.rpc_id(unit.participant_id,FLASH_DURATION)
+		else: damage(unit,roundi(48*(1-distance/5)),team_id)
 
 func extra_pellets(unit: Node,origin: Vector3,direction: Vector3,team_id: int) -> void:
 	for i in range(1,Gear.pellets(unit.avatar.weapon)):
 		var ray := (direction+Vector3(randf_range(-0.06,0.06),randf_range(-0.06,0.06),randf_range(-0.06,0.06))).normalized()
 		var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(origin,origin+ray*40,5,[unit.get_rid()]))
 		if not hit.is_empty(): damage(hit.collider,Gear.ITEMS[unit.avatar.weapon][3],team_id)
+
+## Reliable sound events are separate from the 20 Hz transform snapshot.
+## Own predicted sounds are never echoed to the same player.
+func emit_audio(kind: int, source_id: int, at: Vector3, weapon: int) -> void:
+	if source_id != 1: play_audio(kind,source_id,at,weapon)
+	if mode == "host": play_audio.rpc(kind,source_id,at,weapon)
+
+@rpc("authority","call_remote","reliable")
+func play_audio(kind: int,source_id: int,at: Vector3,weapon: int) -> void:
+	if mode == "client" and (not client_ready or source_id == multiplayer.get_unique_id()): return
+	received_audio_events += 1
+	match kind:
+		0: Audio.play_at(self,at,Audio.shot(weapon),-19,28)
+		1: Audio.play_at(self,at,preload("res://game/audio/impact-metal.wav"),-17,22)
+		2: Audio.play_at(self,at,preload("res://game/audio/impact-grit.wav"),-17,22)
+
+@rpc("authority","call_remote","reliable")
+func flash_player(duration: float) -> void:
+	if mode == "client": player.apply_flash(duration)
+
+func spawn_smoke(at: Vector3, remaining: float) -> void:
+	var cloud := SmokeVolume.new()
+	add_child(cloud)
+	cloud.global_position = at
+	cloud.update_age(SmokeVolume.LIFE-remaining)
+	clouds.append({"node":cloud,"time":remaining,"life":SmokeVolume.LIFE,"kind":1})
+
+@rpc("authority","call_remote","reliable")
+func sync_smoke(at: Vector3,remaining: float) -> void:
+	if mode == "client" and remaining > 0:
+		spawn_smoke(at,remaining)

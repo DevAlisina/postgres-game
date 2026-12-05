@@ -2,6 +2,7 @@ extends Node3D
 ## Map contract: prepare geometry/collisions, navigation, spawn and optional doors.
 ## All maps share the same player, animation, menus and authority.
 const Arena = preload("res://game/match/arena.gd")
+const Audio = preload("res://game/audio/arena_audio.gd")
 const Player = preload("res://game/player.gd")
 const HUD = preload("res://game/hud.gd")
 const DebugMenu = preload("res://game/debug/debug_menu.gd")
@@ -81,6 +82,7 @@ func _ready() -> void:
 		var ambience := AudioStreamPlayer.new()
 		ambience.stream = preload("res://game/audio/hum.wav")
 		ambience.volume_db = -25
+		ambience.bus = Audio.WORLD_BUS
 		ambience.autoplay = true
 		ambience.finished.connect(ambience.play)
 		add_child(ambience)

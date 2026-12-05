@@ -13,6 +13,8 @@ func _draw() -> void:
 	var screen := get_viewport_rect().size
 	if not is_instance_valid(player):
 		return
+	if player.smoke_cover > 0:
+		draw_rect(Rect2(Vector2.ZERO,screen),Color(.30,.35,.38,player.smoke_cover*.86))
 	for i in range(3):
 		var rect: Rect2 = player.gear_button(i)
 		draw_rect(rect,Color("#152631dd"))
@@ -129,7 +131,12 @@ func _draw() -> void:
 		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), indices, vertices, colors)
 
 	if player.blind > 0:
-		draw_rect(Rect2(Vector2.ZERO,screen),Color(0.92,0.92,0.86,minf(0.82,player.blind)))
+		var strength: float = player.flash_strength()
+		# A steady neutral veil rather than a white strobe. Reduced mode retains
+		# the same visibility penalty without a bright screen.
+		var veil := Color(.10,.13,.16) if player.reduced_flash else Color(.58,.62,.62)
+		veil.a = strength
+		draw_rect(Rect2(Vector2.ZERO,screen),veil)
 
 func hint(screen: Vector2, message: String) -> void:
 	var font := ThemeDB.fallback_font
