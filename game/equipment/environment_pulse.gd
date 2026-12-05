@@ -55,7 +55,7 @@ func trigger(source: Vector3, view: Camera3D, excluded: RID, spread_pixels := 0.
 	var offset := Vector2.RIGHT.rotated(randf() * TAU) * sqrt(randf()) * spread_pixels
 	var screen_center := view.get_viewport().get_visible_rect().get_center()
 	var aim_end := start + view.project_ray_normal(screen_center + offset) * REACH
-	var query := PhysicsRayQueryParameters3D.create(start, aim_end, 1, [excluded])
+	var query := PhysicsRayQueryParameters3D.create(start, aim_end, 3, [excluded])
 	last_contact = get_world_3d().direct_space_state.intersect_ray(query)
 
 	var target_point: Vector3 = aim_end if last_contact.is_empty() else last_contact.position
@@ -69,7 +69,8 @@ func trigger(source: Vector3, view: Camera3D, excluded: RID, spread_pixels := 0.
 		target_point = obstruction.position
 	var shot_dir := source.direction_to(target_point)
 	shot_audio.global_position = source
-	shot_audio.play()
+	if DisplayServer.get_name() != "headless":
+		shot_audio.play()
 	source_flash.show_pulse(source, Color(1.0, 0.73, 0.22), 0.13, 0.045,
 		Flash.Mode.MUZZLE, shot_dir)
 
@@ -81,9 +82,10 @@ func trigger(source: Vector3, view: Camera3D, excluded: RID, spread_pixels := 0.
 		voice.global_position = last_contact.position
 		voice.stream = METAL_IMPACT if metal else GRIT_IMPACT
 		voice.pitch_scale = randf_range(0.92, 1.08)
-		voice.play()
+		if DisplayServer.get_name() != "headless":
+			voice.play()
 		var hit_normal: Vector3 = last_contact.normal
-		if hit_normal.length_squared() > 0.5:
+		if hit_normal.length_squared() > 0.5 and not last_contact.collider is CharacterBody3D:
 			var mark := marks[mark_cursor]
 			mark_cursor = (mark_cursor + 1) % marks.size()
 			mark.global_transform = Transform3D(Basis(Quaternion(Vector3.UP, hit_normal.normalized())), target_point + hit_normal * 0.003)

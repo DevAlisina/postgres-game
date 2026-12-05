@@ -107,6 +107,8 @@ jobs:
           timeout 45s godot --headless --path . --script tools/character/smoke.gd
           timeout 45s godot --headless --path . --script tools/equipment_smoke.gd
           timeout 45s godot --headless --path . --script tools/test_environment_pulse.gd
+          timeout 45s godot --headless --path . --script tools/match_smoke.gd
+          bash tools/run_lan_smoke.sh
           godot --headless --path . --quit-after 10 2>&1 | tee "$RUNNER_TEMP/godot-smoke.log"
           if grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script' "$RUNNER_TEMP/godot-smoke.log"; then
             exit 1
@@ -175,3 +177,4 @@ jobs:
           gh release create "android-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" build/postgres-game.apk build/postgres-game.7z build/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --prerelease --title "Android preview ${GITHUB_RUN_NUMBER}" \
             --notes "Branch: $GITHUB_REF_NAME. Debug-signed ARM64 APK for Android 10+ (Vulkan). For a smaller download, extract postgres-game.7z and install the unchanged APK. SHA256SUMS.txt verifies both downloads. Uses the persistent preview signing key; updates preserve app data. Uninstall once only if migrating from an older differently signed CI build. Source commit: $GITHUB_SHA"
+

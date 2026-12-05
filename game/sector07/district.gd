@@ -2,6 +2,7 @@ extends Node3D
 
 const Player = preload("res://game/player.gd")
 const HUD = preload("res://game/hud.gd")
+const MatchSession = preload("res://game/match/session.gd")
 const DebugMenu = preload("res://game/debug/debug_menu.gd")
 const WetSurface = preload("res://game/sector07/wet_surface.gdshader")
 const BakedSurface = preload("res://game/sector07/baked_surface.gdshader")
@@ -12,6 +13,7 @@ const Settings = preload("res://game/debug/render_settings.gd")
 const LAYOUT = preload("res://game/sector07/layout.tres")
 
 var player := Player.new()
+var match_session := MatchSession.new()
 var wet_materials: Dictionary = {}
 var baked_materials: Dictionary = {}
 var optimized_materials: Dictionary = {}
@@ -71,6 +73,9 @@ func _ready() -> void:
 	player.position = LAYOUT.spawn
 	player.rotation.y = 0.025
 	add_child(player)
+	match_session.name = "MatchSession"
+	add_child(match_session)
+	match_session.setup(self, LAYOUT)
 	set_legacy_lighting(false)
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
@@ -301,3 +306,4 @@ func create_collision() -> void:
 		add_box_collision(collision_root, "BoundaryX", Vector3(side * 25, 2, 0), Vector3(0.3, 4, 50))
 		add_box_collision(collision_root, "BoundaryZ", Vector3(0, 2, side * 25), Vector3(50, 4, 0.3))
 	add_box_collision(collision_root, "TerminalGate", Vector3(0, 2.4, -24.8), Vector3(6.6, 4.8, 0.24))
+

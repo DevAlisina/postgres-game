@@ -7,6 +7,7 @@ const RUN_EXIT := 0.73
 const RUN_FORWARD_CONE := 0.75
 const SENSITIVITY := 0.003
 const STICK_RADIUS := 62.0
+const ACTION_RADIUS := 41.0
 # V08 iris centers: source Y=7.008, Z=0.411 at 1.78 m model scale.
 # A small forward clearance keeps the first-person near plane out of clothing.
 const EYE_HEIGHT := 1.624
@@ -28,6 +29,17 @@ var camera := Camera3D.new()
 var move_finger := -1
 var look_finger := -1
 var health := 100
+var team := 0
+var session: Node
+var controls_blocked := false
+var damage_flash := 0.0
+var network_move := Vector2.ZERO
+var jump_sequence := 0
+var reload_sequence := 0
+var shot_sequence := 0
+var server_rounds := -1
+var server_mags := -1
+var server_reload_left := -1.0
 var jump_requested := false
 var fire_finger := -1
 var fire_mouse_held := false
@@ -54,6 +66,8 @@ var use_queued := false
 var reverb := AudioEffectReverb.new()
 
 func _ready() -> void:
+	collision_layer = 2
+	collision_mask = 3
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.32
 	capsule.height = 1.75
@@ -96,6 +110,14 @@ func _physics_process(delta: float) -> void:
 	var touch_strength := stick_offset.length() / STICK_RADIUS
 	var touch_move := stick_offset.normalized() * smoothstep(0.09, RUN_ENTER, touch_strength)
 	var movement := (keyboard + touch_move).limit_length()
+	if controls_blocked or health <= 0 or (is_instance_valid(session) and not session.can_control()):
+		keyboard = Vector2.ZERO
+		movement = Vector2.ZERO
+		stick_offset = Vector2.ZERO
+		jump_requested = false
+		avatar.fire_preview_held = false
+	network_move = movement
+	damage_flash = maxf(0.0, damage_flash - delta * 2.5)
 	sprinting = wants_sprint(stick_offset, keyboard, Input.is_physical_key_pressed(KEY_SHIFT))
 	var direction := transform.basis * Vector3(movement.x, 0.0, movement.y)
 	var max_speed := RUN_SPEED if sprinting else WALK_SPEED
@@ -103,6 +125,7 @@ func _physics_process(delta: float) -> void:
 	velocity.z = move_toward(velocity.z, direction.z * max_speed, 11.0 * delta)
 	if jump_requested and is_on_floor():
 		velocity.y = 6.2
+		jump_sequence += 1
 	jump_requested = false
 	if not is_on_floor():
 		velocity.y -= 19.0 * delta
@@ -116,13 +139,19 @@ func _physics_process(delta: float) -> void:
 			avatar.reach_for(focused_door.handle)
 	play_steps(delta)
 	environment_pulse.advance(delta)
+	var was_reloading: bool = avatar.reload_left > 0.0
 	avatar.pose(delta, global_basis.inverse() * get_real_velocity(), is_on_floor(), sprinting)
+	if not was_reloading and avatar.reload_left > 0.0:
+		reload_sequence += 1
 	equipment.pose_magazine(avatar.reload_left, avatar.reload_duration)
 	equipment.visible = equipment.inspecting or not avatar.reaching
 
 func _on_preview_pulse() -> void:
-	if not equipment.inspecting and not avatar.reaching:
+	if health > 0 and not controls_blocked and not equipment.inspecting and not avatar.reaching:
 		environment_pulse.trigger(equipment.visual_effect_position(), camera, get_rid(), avatar.spread_pixels())
+		shot_sequence += 1
+		if is_instance_valid(session):
+			session.local_shot(environment_pulse.last_contact)
 		recoil_angles.x += deg_to_rad(0.26)
 		recoil_angles_vel += Vector3(
 			randf_range(0.22, 0.34),
@@ -169,13 +198,14 @@ func update_door_focus() -> void:
 
 func equipment_button_center() -> Vector2:
 	var screen := get_viewport().get_visible_rect().size
-	return Vector2(screen.x - 64.0, screen.y * 0.5)
+	return Vector2(screen.x - 60.0, screen.y * 0.25)
 
 func fire_button_center() -> Vector2:
-	return Vector2(48, get_viewport().get_visible_rect().size.y * 0.44)
+	var screen := get_viewport().get_visible_rect().size
+	return Vector2(screen.x - 78.0, screen.y - 175.0)
 
 func jump_center() -> Vector2:
-	return fire_button_center() + Vector2(76, 32)
+	return fire_button_center() + Vector2(0, 99)
 
 func weapon_slot() -> Rect2:
 	var size := get_viewport().get_visible_rect().size
@@ -195,7 +225,7 @@ func toggle_equipment_preview() -> void:
 
 func interaction_rect() -> Rect2:
 	var screen := get_viewport().get_visible_rect().size
-	return Rect2(Vector2(screen.x - 170.0, screen.y - 130.0), Vector2(145.0, 56.0))
+	return Rect2(Vector2(screen.x - 280.0, screen.y - 148.0), Vector2(145.0, 56.0))
 
 func wants_sprint(offset: Vector2, keyboard: Vector2, shift: bool) -> bool:
 	# Hysteresis keeps the mode from flickering at the outer ring.
@@ -240,16 +270,18 @@ func _notification(what: int) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _input(event: InputEvent) -> void:
+	if controls_blocked or health <= 0 or (is_instance_valid(session) and not session.can_control()):
+		return
 	if event is InputEventScreenTouch:
 		touch_seen = true
 		if event.pressed:
-			if event.position.distance_to(jump_center()) <= 32:
+			if event.position.distance_to(jump_center()) <= ACTION_RADIUS:
 				jump_requested = true
 				return
 			if weapon_slot().has_point(event.position):
-				avatar.start_reload()
+				request_reload()
 				return
-			if event.position.distance_to(fire_button_center()) <= 32.0:
+			if event.position.distance_to(fire_button_center()) <= ACTION_RADIUS:
 				if fire_finger == -1:
 					fire_finger = event.index
 					update_fire_preview_input()
@@ -283,14 +315,14 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		if event.index == move_finger:
 			stick_offset = (event.position - stick_origin).limit_length(STICK_RADIUS)
-		elif event.index == look_finger:
+		elif event.index == look_finger or event.index == fire_finger:
 			look(event.relative)
 	elif event is InputEventKey and event.physical_keycode == KEY_E and event.pressed and not event.echo:
 		use_queued = true
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_SPACE:
 		jump_requested = true
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_R:
-		avatar.start_reload()
+		request_reload()
 	elif event is InputEventKey and event.physical_keycode == KEY_I and event.pressed and not event.echo:
 		toggle_equipment_preview()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -298,13 +330,13 @@ func _input(event: InputEvent) -> void:
 			fire_mouse_held = false
 			update_fire_preview_input()
 			return
-		if not mouse_captured and event.position.distance_to(jump_center()) <= 32:
+		if not mouse_captured and event.position.distance_to(jump_center()) <= ACTION_RADIUS:
 			jump_requested = true
 			return
 		if not mouse_captured and weapon_slot().has_point(event.position):
-			avatar.start_reload()
+			request_reload()
 			return
-		if mouse_captured or event.position.distance_to(fire_button_center()) <= 32.0:
+		if mouse_captured or event.position.distance_to(fire_button_center()) <= ACTION_RADIUS:
 			fire_mouse_held = true
 			update_fire_preview_input()
 			get_viewport().set_input_as_handled()
@@ -324,3 +356,55 @@ func _input(event: InputEvent) -> void:
 func look(relative: Vector2) -> void:
 	rotate_y(-relative.x * SENSITIVITY)
 	view_pitch = clampf(view_pitch - relative.y * SENSITIVITY, -1.45, 1.45)
+
+func request_reload() -> void:
+	reload_sequence += 1
+	avatar.start_reload()
+
+func set_controls_blocked(value: bool) -> void:
+	controls_blocked = value
+	if value:
+		move_finger = -1
+		look_finger = -1
+		fire_finger = -1
+		fire_mouse_held = false
+		stick_offset = Vector2.ZERO
+		network_move = Vector2.ZERO
+		avatar.fire_preview_held = false
+		avatar.preview_time = -1.0
+		jump_requested = false
+		use_queued = false
+		sprinting = false
+
+func apply_match_health(value: int) -> void:
+	if value < health:
+		damage_flash = clampf(damage_flash + 0.65, 0.0, 1.0)
+	health = clampi(value, 0, 100)
+	collision_layer = 2 if health > 0 else 0
+	if health <= 0:
+		fire_finger = -1
+		fire_mouse_held = false
+		avatar.fire_preview_held = false
+		avatar.preview_time = -1.0
+		avatar.ready_hold = 0.0
+
+func reset_for_match(point: Vector3) -> void:
+	global_position = point
+	velocity = Vector3.ZERO
+	health = 100
+	collision_layer = 2
+	damage_flash = 0.0
+	avatar.rounds = avatar.CAPACITY
+	avatar.mags = avatar.MAX_MAGS
+	avatar.reload_left = 0.0
+	avatar.preview_time = -1.0
+	reset_physics_interpolation()
+
+func reconcile_match_position(point: Vector3, force_snap: bool) -> void:
+	var error := global_position.distance_to(point)
+	if force_snap or error > 1.5:
+		global_position = point
+		velocity = Vector3.ZERO
+		reset_physics_interpolation()
+	elif error > 0.18:
+		global_position = global_position.lerp(point, 0.18)

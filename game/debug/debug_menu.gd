@@ -22,6 +22,16 @@ var updating := false
 var previous_pause := false
 var previous_mouse := false
 var previous_emulation := false
+var blue_count := SpinBox.new()
+var red_count := SpinBox.new()
+var host_address := LineEdit.new()
+var network_port := SpinBox.new()
+var host_button := Button.new()
+var join_button := Button.new()
+var leave_button := Button.new()
+var network_status := Label.new()
+var match_benchmarks: Array[Button] = []
+var syncing_match := false
 
 func _ready() -> void:
 	layer = 50
@@ -56,6 +66,7 @@ func toggle_menu() -> void:
 		previous_pause = get_tree().paused
 		previous_mouse = district.player.mouse_captured
 		previous_emulation = Input.emulate_mouse_from_touch
+		district.player.set_controls_blocked(true)
 		district.player.move_finger = -1
 		district.player.look_finger = -1
 		district.player.stick_offset = Vector2.ZERO
@@ -64,14 +75,16 @@ func toggle_menu() -> void:
 		district.player.mouse_captured = false
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		Input.emulate_mouse_from_touch = true
-		get_tree().paused = true
+		get_tree().paused = not district.match_session.is_online()
 		panel.show()
+		refresh_match_controls()
 		overlay.set_active(false)
 	else:
 		panel.hide()
 		settings.save()
 		Input.emulate_mouse_from_touch = previous_emulation
-		get_tree().paused = previous_pause
+		get_tree().paused = previous_pause if not district.match_session.is_online() else false
+		district.player.set_controls_blocked(false)
 		if previous_mouse and not OS.has_feature("mobile"):
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			district.player.mouse_captured = true
@@ -116,20 +129,24 @@ func build_menu() -> void:
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation",8)
 	scroll.add_child(column)
+	build_match_controls()
 	section("DIAGNOSTICS")
 	toggle("overlay","Performance overlay")
 	var start := Button.new()
 	start.text = "Start geometry benchmark (24 tests)"
 	start.pressed.connect(func(): start_benchmark(false, true))
 	column.add_child(start)
+	match_benchmarks.append(start)
 	var lighting := Button.new()
 	lighting.text = "Lighting comparison (22 tests)"
 	lighting.pressed.connect(func(): start_benchmark(false, false))
 	column.add_child(lighting)
+	match_benchmarks.append(lighting)
 	var legacy := Button.new()
 	legacy.text = "Legacy light diagnostics (28 tests)"
 	legacy.pressed.connect(func(): start_benchmark(true))
 	column.add_child(legacy)
+	match_benchmarks.append(legacy)
 	var description := Label.new()
 	description.text = "24 tests • ~5 min • culling, LOD, AA, shadows\nJSON: Downloads/PostgresGame or private files."
 	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -274,8 +291,9 @@ func build_benchmark_panel() -> void:
 	benchmark_panel.hide()
 
 func start_benchmark(legacy_suite: bool = false, geometry_suite: bool = true) -> void:
-	if benchmark.active or not opened: return
+	if benchmark.active or not opened or district.match_session.is_online(): return
 	panel.hide()
+	district.match_session.hide()
 	benchmark_result.text = ""
 	benchmark_cancel.disabled = false
 	benchmark_status.text = "Benchmark starting..."
@@ -284,6 +302,7 @@ func start_benchmark(legacy_suite: bool = false, geometry_suite: bool = true) ->
 	benchmark.run(legacy_suite, geometry_suite)
 
 func finish_benchmark(result: Dictionary) -> void:
+	district.match_session.show()
 	benchmark_panel.hide()
 	panel.show()
 	sync_controls()
@@ -292,3 +311,68 @@ func finish_benchmark(result: Dictionary) -> void:
 		benchmark_result.text = "%s (%d stages).\nSaved: %s" % [state, result.stages, result.location]
 	else:
 		benchmark_result.text = "%s. Downloads export failed.\nPrivate report: %s" % [state, result.location]
+
+
+func build_match_controls() -> void:
+	section("TEAM MATCH")
+	for count in [blue_count, red_count]:
+		count.min_value = 0
+		count.max_value = district.match_session.MAX_BOTS
+		count.step = 1
+		count.value = 5
+		count.custom_minimum_size.x = 95
+	row("Blue NPCs").add_child(blue_count)
+	row("Red NPCs").add_child(red_count)
+	blue_count.value_changed.connect(func(value: float):
+		if not syncing_match: district.match_session.set_bot_count(0, int(value)))
+	red_count.value_changed.connect(func(value: float):
+		if not syncing_match: district.match_session.set_bot_count(1, int(value)))
+	section("LAN MULTIPLAYER")
+	host_address.placeholder_text = "Host IP (e.g. 192.168.1.10)"
+	host_address.text = ""
+	column.add_child(host_address)
+	network_port.min_value = 1024
+	network_port.max_value = 65535
+	network_port.step = 1
+	network_port.value = district.match_session.PORT
+	row("UDP port").add_child(network_port)
+	host_button.text = "Create listen server"
+	host_button.pressed.connect(func():
+		district.match_session.start_host(int(network_port.value))
+		refresh_match_controls())
+	column.add_child(host_button)
+	join_button.text = "Join server"
+	join_button.pressed.connect(func():
+		district.match_session.join_host(host_address.text, int(network_port.value))
+		refresh_match_controls())
+	column.add_child(join_button)
+	leave_button.text = "Disconnect"
+	leave_button.pressed.connect(func():
+		district.match_session.leave()
+		refresh_match_controls())
+	column.add_child(leave_button)
+	network_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	network_status.modulate = Color("#a0b5c6")
+	column.add_child(network_status)
+
+func refresh_match_controls() -> void:
+	var session: Node = district.match_session
+	var online: bool = session.is_online()
+	syncing_match = true
+	if int(blue_count.value) != session.counts[0]: blue_count.set_value_no_signal(session.counts[0])
+	if int(red_count.value) != session.counts[1]: red_count.set_value_no_signal(session.counts[1])
+	syncing_match = false
+	blue_count.editable = session.is_authority_simulation()
+	red_count.editable = session.is_authority_simulation()
+	host_button.disabled = online
+	join_button.disabled = online
+	leave_button.disabled = not online
+	host_address.editable = not online
+	network_port.editable = not online
+	network_status.text = session.status
+	for control in match_benchmarks:
+		control.disabled = online
+
+func _process(_delta: float) -> void:
+	if opened and not benchmark.active:
+		refresh_match_controls()
