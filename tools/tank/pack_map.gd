@@ -1,12 +1,11 @@
 extends SceneTree
-## Offline packing of the original Pages geometry, including quadrant MultiMeshes.
+## Offline packing: retain CPU placement data, and reference original PNGs directly.
 const ROOT := "res://game/tank/assets/map/"
 func _initialize() -> void:
 	call_deferred("pack")
 
 var meshes := {}
-var textures := {}
-func embedded(source: Mesh) -> ArrayMesh:
+func embedded(source: Mesh, texture_file: String, repeat: Array, instanced := false) -> ArrayMesh:
 	if meshes.has(source): return meshes[source]
 	var mesh := ArrayMesh.new()
 	for i in range(source.get_surface_count()):
@@ -15,13 +14,14 @@ func embedded(source: Mesh) -> ArrayMesh:
 		if old:
 			var mat: StandardMaterial3D = old.duplicate()
 			mat.resource_path = ""
-			if old.albedo_texture:
-				var tex: Texture2D = old.albedo_texture
-				if not textures.has(tex):
-					var image := tex.get_image()
-					if image.is_compressed(): image.decompress()
-					textures[tex]=ImageTexture.create_from_image(image)
-				mat.albedo_texture=textures[tex]
+			# Import PNGs normally; no dummy renderer texture readback during packing.
+			if not texture_file.is_empty():
+				mat.albedo_texture = load("res://game/tank/assets/dust_textures/"+texture_file)
+				assert(mat.albedo_texture != null)
+				mat.uv1_scale = Vector3(repeat[0],repeat[1],1)
+				mat.texture_repeat = true
+			mat.vertex_color_use_as_albedo = instanced or source.surface_get_arrays(i)[Mesh.ARRAY_COLOR] != null
+			mat.vertex_color_is_srgb = false
 			mesh.surface_set_material(i,mat)
 	meshes[source]=mesh
 	return mesh
@@ -37,7 +37,7 @@ func pack() -> void:
 		for mesh in source.find_children("*","MeshInstance3D",true,false):
 			var instance := MeshInstance3D.new()
 			instance.name = str(part.file)
-			instance.mesh = embedded(mesh.mesh)
+			instance.mesh = embedded(mesh.mesh,part.texture,part.repeat)
 			instance.transform = mesh.global_transform
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			landscape.add_child(instance)
@@ -51,18 +51,20 @@ func pack() -> void:
 	for entry in data.instances:
 		var source: Node3D = load(ROOT+entry.file+".glb").instantiate()
 		var mesh: MeshInstance3D = source.find_children("*","MeshInstance3D",true,false)[0]
+		var group_index := 0
 		for group in entry.groups:
 			var instance := MultiMeshInstance3D.new()
+			instance.name = "%s_%d" % [entry.file,group_index]
+			group_index += 1
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.use_colors = true
-			mm.mesh = embedded(mesh.mesh)
-			mm.instance_count = group.size()
-			for i in range(group.size()):
-				var v: Array = group[i]
-				var basis := Basis(Quaternion(v[3],v[4],v[5],v[6]).normalized()).scaled_local(Vector3(v[7],v[8],v[9]))
-				mm.set_instance_transform(i,Transform3D(basis,Vector3(v[0],v[1],v[2])))
-				mm.set_instance_color(i,Color(v[10],v[11],v[12]))
+			mm.mesh = embedded(mesh.mesh,entry.texture,entry.repeat,true)
+			# A dummy/headless RenderingServer cannot persist MultiMesh buffers.
+			# Keep the source transforms as ordinary serializable CPU floats.
+			var placement := PackedFloat32Array()
+			for v in group: placement.append_array(PackedFloat32Array(v))
+			instance.set_meta("pages_placements",placement)
 			instance.multimesh = mm
 			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			landscape.add_child(instance)
@@ -89,6 +91,7 @@ func pack() -> void:
 	solids.add_child(deck)
 	deck.owner = landscape
 	landscape.set_meta("counts",data.counts)
+	landscape.set_script(load("res://game/tank/dust_landscape.gd"))
 	var packed := PackedScene.new()
 	assert(packed.pack(landscape)==OK)
 	assert(ResourceSaver.save(packed,"res://game/tank/assets/dust_basin.scn",ResourceSaver.FLAG_COMPRESS)==OK)

@@ -12,7 +12,42 @@ func verify() -> void:
 	var counts: Dictionary=w.landscape.get_meta("counts")
 	assert(counts.trees==182 and counts.ruins==12 and counts.grass==4120)
 	var mesh: MeshInstance3D=w.landscape.get_node("land_01")
-	assert(mesh.mesh.surface_get_material(0).albedo_texture!=null)
+	var terrain_mat: StandardMaterial3D = mesh.mesh.surface_get_material(0)
+	assert(terrain_mat.vertex_color_use_as_albedo)
+	assert(terrain_mat.albedo_texture!=null)
+	var textures := {}
+	var placements := 0
+	var batches := 0
+	for node in w.landscape.get_children():
+		var geometry: Mesh
+		if node is MeshInstance3D: geometry=node.mesh
+		elif node is MultiMeshInstance3D:
+			geometry=node.multimesh.mesh
+			var data: PackedFloat32Array=node.get_meta("pages_placements")
+			assert(data.size()==node.multimesh.instance_count*13)
+			assert(node.multimesh.custom_aabb.size.length()>1)
+			assert(geometry.surface_get_material(0).vertex_color_use_as_albedo)
+			placements+=data.size()/13
+			batches+=1
+		if not geometry: continue
+		for i in range(geometry.get_surface_count()):
+			var material: StandardMaterial3D=geometry.surface_get_material(i)
+			var tex:=material.albedo_texture
+			if tex and not textures.has(tex.resource_path):
+				assert(tex.resource_path.begins_with("res://game/tank/assets/dust_textures/"))
+				var image:=tex.get_image()
+				assert(image!=null and not image.is_empty())
+				if image.is_compressed(): image.decompress()
+				assert(image.get_used_rect().has_area())
+				var nonblack := false
+				for y in range(0,image.get_height(),8):
+					for x in range(0,image.get_width(),8):
+						var c:=image.get_pixel(x,y)
+						if c.a>.1 and c.r+c.g+c.b>.15: nonblack=true
+				assert(nonblack, "Original texture contains no usable colors")
+				textures[tex.resource_path]=true
+	assert(textures.size()==8 and batches==52 and placements==5735)
+	print("PASS: eight nonempty original Pages textures, vertex colors, all 5735 placements and 52 world bounds")
 	assert(w.local.turret.get_parent()==w.local.chassis.get_parent())
 	assert(w.local.tube.get_parent()==w.local.turret and w.local.tracks.size()>0)
 	assert(w.local.wheels.size()>0)

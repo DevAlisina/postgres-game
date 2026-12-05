@@ -75,20 +75,20 @@ func _ready() -> void:
 	var environment := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("#acbcc5")
+	env.background_color = Color("#c4d0ca")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#c6d4e0")
-	env.ambient_light_energy = .78
+	env.ambient_light_color = Color("#cadbe4")
+	env.ambient_light_energy = .95
 	env.fog_enabled = true
-	env.fog_light_color = Color("#acbcc5")
-	env.fog_density = .006
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.fog_light_color = Color("#c4d0ca")
+	env.fog_density = .0015
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	environment.environment = env
 	add_child(environment)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-49,-34,0)
-	sun.light_color = Color("#fff3d5")
-	sun.light_energy = 1.15
+	sun.light_color = Color("#ffebcd")
+	sun.light_energy = 1.6
 	sun.shadow_enabled = false
 	add_child(sun)
 	var settings := Settings.new()
