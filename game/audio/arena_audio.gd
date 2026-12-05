@@ -43,9 +43,12 @@ static func stream(name: String) -> AudioStream:
 
 static func shot(weapon: int) -> AudioStream:
 	var id := clampi(weapon, 0, 14)
-	var key := "%s_%03d" % [["impactMetal","explosionCrunch","laserSmall"][id / 5], id % 5]
+	var group := id / 5
+	var family: String = ["rifle", "scatter", "sidearm"][group]
+	var takes: int = [5, 1, 3][group]
+	var key := "%s_%d" % [family, (id % 5 + randi_range(0, mini(takes - 1, 1))) % takes]
 	if not streams.has(key):
-		streams[key] = load("res://game/audio/arcade/" + key + ".ogg")
+		streams[key] = load("res://game/audio/recorded/" + key + ".wav")
 	return streams[key]
 
 static func gear_phase(weapon: int, phase: int) -> AudioStream:
