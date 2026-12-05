@@ -22,7 +22,7 @@ func _draw() -> void:
 	for axis in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 		draw_line(fire_center + axis * 6, fire_center + axis * 14, fire_color, 2, true)
 	draw_string(ThemeDB.fallback_font, fire_center + Vector2(-40,55),
-		"Fire", HORIZONTAL_ALIGNMENT_CENTER, 80, 13, fire_color)
+		"Fire · %d/s" % int(player.avatar.SHOTS_PER_SECOND), HORIZONTAL_ALIGNMENT_CENTER, 80, 13, fire_color)
 	draw_circle(equipment_center, 32.0, Color(0.04, 0.08, 0.1, 0.82), true, -1.0, true)
 	draw_arc(equipment_center, 32.0, 0.0, TAU, 48,
 		Color("#75d6cf") if active else Color("#b4c5ce"), 2.0, true)

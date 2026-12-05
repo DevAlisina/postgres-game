@@ -15,7 +15,8 @@ var model: Node3D
 var skeleton: Skeleton3D
 const CARRY_POSITION := Vector3(0.025, 1.31, -0.255)
 const CARRY_ROTATION := Vector3(0, 156, -18)
-const FIRE_INTERVAL := 0.092 # ~652 RPM tactical rifle cadence
+const SHOTS_PER_SECOND := 10.0
+const FIRE_INTERVAL := 1.0 / SHOTS_PER_SECOND
 const READY_RISE_TIME := 0.14
 const READY_HOLD_TIME := 0.28
 const RECOIL_POS_STIFFNESS := 260.0
@@ -121,6 +122,8 @@ func play_fire_preview() -> void:
 func trigger_shot() -> void:
 	ready_hold = READY_HOLD_TIME
 	# Sharp backward/upward impulse with slight per-shot horizontal and roll variance.
+	recoil_pos += Vector3(0, 0.004, 0.012)
+	recoil_rot.z += 1.2
 	recoil_pos_vel += Vector3(
 		randf_range(-0.14, 0.14),
 		randf_range(0.32, 0.44),

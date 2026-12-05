@@ -117,6 +117,7 @@ func _physics_process(delta: float) -> void:
 func _on_preview_pulse() -> void:
 	if not equipment.inspecting and not avatar.reaching:
 		environment_pulse.trigger(equipment.visual_effect_position(), camera, get_rid())
+		recoil_angles.x += deg_to_rad(0.26)
 		recoil_angles_vel += Vector3(
 			randf_range(0.22, 0.34),
 			randf_range(-0.14, 0.14),

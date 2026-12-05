@@ -52,5 +52,8 @@ func _process(delta: float) -> void:
 
 func visual_effect_position() -> Vector3:
 	if is_instance_valid(effect_marker):
-		return effect_marker.to_global(effect_marker.get_aabb().get_center())
+		var bounds := effect_marker.get_aabb()
+		var tip := bounds.get_center()
+		tip.x = bounds.end.x
+		return effect_marker.to_global(tip)
 	return global_position

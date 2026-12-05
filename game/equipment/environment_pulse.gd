@@ -3,11 +3,16 @@ extends Node3D
 ## Rendering and the instantaneous environment query remain separate.
 const Flash = preload("res://game/equipment/preview_flash.gd")
 const REACH := 60.0
+var shot_audio := AudioStreamPlayer3D.new()
 var source_flash := Flash.new()
 var surface_flash := Flash.new()
 var last_contact: Dictionary = {}
 
 func _ready() -> void:
+	shot_audio.stream = preload("res://game/audio/r03-shot.wav")
+	shot_audio.max_polyphony = 6
+	shot_audio.volume_db = -9
+	add_child(shot_audio)
 	add_child(source_flash)
 	add_child(surface_flash)
 	source_flash.top_level = true
@@ -19,15 +24,21 @@ func trigger(source: Vector3, view: Camera3D, excluded: RID) -> void:
 	var query := PhysicsRayQueryParameters3D.create(start, aim_end, 1, [excluded])
 	last_contact = get_world_3d().direct_space_state.intersect_ray(query)
 
-	var target_point := aim_end if last_contact.is_empty() else last_contact.position
-	var shot_dir := (target_point - source).normalized()
-	if shot_dir.is_zero_approx():
-		shot_dir = -view.global_basis.z
-	var tracer_len := minf(source.distance_to(target_point), REACH)
-
-	# Brief ~42 ms warm muzzle flash + tracer streak.
-	source_flash.show_pulse(source, Color(1.0, 0.72, 0.28), 0.16, 0.042,
-		Flash.Mode.MUZZLE, shot_dir, tracer_len)
+	var target_point: Vector3 = aim_end if last_contact.is_empty() else last_contact.position
+	# Resolve cover between the prop and the point under the reticle.
+	query.from = source
+	query.to = target_point
+	query.hit_from_inside = true
+	var obstruction := get_world_3d().direct_space_state.intersect_ray(query)
+	if not obstruction.is_empty():
+		last_contact = obstruction
+		target_point = obstruction.position
+	var shot_dir := source.direction_to(target_point)
+	shot_audio.global_position = source
+	shot_audio.pitch_scale = randf_range(0.96, 1.04)
+	shot_audio.play()
+	source_flash.show_pulse(source, Color(1.0, 0.73, 0.22), 0.13, 0.045,
+		Flash.Mode.MUZZLE, shot_dir)
 
 	surface_flash.clear()
 	if not last_contact.is_empty():
