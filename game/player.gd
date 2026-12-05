@@ -28,6 +28,9 @@ const EnvironmentPulse = preload("res://game/equipment/environment_pulse.gd")
 var camera := Camera3D.new()
 var move_finger := -1
 var look_finger := -1
+var death_time := 0.0
+var blind := 0.0
+var throwable := 0
 var health := 100
 var arena: Node
 var damage_flash := 0.0
@@ -95,6 +98,9 @@ func _ready() -> void:
 	add_child(footstep)
 
 func _physics_process(delta: float) -> void:
+	blind = maxf(0,blind-delta)
+	death_time = death_time+delta if health <= 0 else 0.0
+	avatar.visible = death_time < 0.85
 	damage_flash = maxf(0.0, damage_flash - delta * 1.65)
 	var keyboard := Vector2(
 		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
@@ -138,7 +144,11 @@ func _physics_process(delta: float) -> void:
 	environment_pulse.advance(delta)
 	avatar.pose(delta, global_basis.inverse() * get_real_velocity(), is_on_floor(), sprinting)
 	equipment.pose_magazine(avatar.reload_left, avatar.reload_duration)
-	equipment.visible = equipment.inspecting or not avatar.reaching
+	equipment.visible = death_time < 0.85 and (equipment.inspecting or not avatar.reaching)
+	if health <= 0:
+		var fall := smoothstep(0,0.65,death_time)
+		camera.position.y = lerpf(EYE_HEIGHT,0.28,fall)
+		camera.rotation.z = fall*0.98
 
 func _on_preview_pulse() -> void:
 	if health > 0 and not menu_open and not equipment.inspecting and not avatar.reaching:
@@ -263,6 +273,23 @@ func _notification(what: int) -> void:
 
 func _input(event: InputEvent) -> void:
 	if menu_open or health <= 0: return
+	if is_instance_valid(arena):
+		var point := Vector2(-999,-999)
+		if event is InputEventScreenTouch and event.pressed: point = event.position
+		if event is InputEventMouseButton and event.pressed and not mouse_captured: point = event.position
+		var key: int = event.physical_keycode if event is InputEventKey and event.pressed and not event.echo else 0
+		if key == KEY_Q or gear_button(0).has_point(point):
+			arena.choose_weapon((avatar.weapon+1)%15)
+			get_viewport().set_input_as_handled()
+			return
+		if key == KEY_T or gear_button(1).has_point(point):
+			throwable = (throwable+1)%3
+			get_viewport().set_input_as_handled()
+			return
+		if key == KEY_G or gear_button(2).has_point(point):
+			arena.throw_item(throwable)
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventScreenTouch:
 		touch_seen = true
 		if event.pressed:
@@ -370,3 +397,6 @@ func reset_controls() -> void:
 	stick_offset = Vector2.ZERO
 	jump_requested = false
 	use_queued = false
+
+func gear_button(i: int) -> Rect2:
+	return Rect2(Vector2(12+i*88,get_viewport().get_visible_rect().size.y*0.28),Vector2(84,38))

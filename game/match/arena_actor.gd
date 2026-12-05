@@ -17,6 +17,7 @@ var pulse_event := 0
 var seen_pulse_event := -1
 var visual_hold := 0.0
 var reload_duration := 0.0
+var fall_time := 0.0
 var was_alive := true
 var team := 0
 var health := 100
@@ -117,10 +118,15 @@ func note_pulse() -> void:
 
 func animate(delta: float) -> void:
 	var alive := health > 0
-	visible = alive
+	visible = alive or fall_time < 0.85
+	marker.visible = alive
 	collision_layer = 4 if alive else 0
 	animator.active = alive
 	if not alive:
+		fall_time += delta
+		var f := smoothstep(0,0.62,fall_time)
+		avatar.rotation.z = 1.48*f
+		avatar.position.y = 0.16*f
 		if was_alive:
 			avatar.carry_pose.set_carry_active(false)
 			avatar.reset_equipment_motion()
@@ -130,6 +136,9 @@ func animate(delta: float) -> void:
 		seen_reach_event = reach_event
 		return
 	if not was_alive:
+		fall_time = 0
+		avatar.rotation.z = 0
+		avatar.position.y = 0
 		avatar.reaching = false
 		avatar.update_carry_pose()
 		avatar.reset_equipment_motion()

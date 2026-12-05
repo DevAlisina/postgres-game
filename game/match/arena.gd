@@ -297,6 +297,7 @@ func client_reload() -> void:
 
 func _physics_process(delta: float) -> void:
 	if mode == "offline" and get_tree().paused: return
+	step_effects(delta)
 	for unit in actors.values():
 		if mode == "client":
 			unit.position = unit.position.lerp(unit.target_position, 1.0 - exp(-16.0 * delta))
@@ -307,7 +308,7 @@ func _physics_process(delta: float) -> void:
 				unit.position = spawn_position(unit.team, absi(unit.participant_id) % 10)
 				unit.velocity = Vector3.ZERO
 				unit.health = 100
-				unit.rounds = 30
+				unit.rounds = unit.avatar.CAPACITY
 				unit.mags = 4
 				unit.reload_left = 0
 				unit.reload_duration = 0
@@ -430,6 +431,8 @@ func closest_opponent(unit: Node) -> Node3D:
 func clear_view(from: Node3D, target: Node3D) -> bool:
 	var a := from.global_position + Vector3.UP * 1.15
 	var b := target.global_position + Vector3.UP * 1.15
+	for cloud in clouds:
+		if cloud.kind == 1 and Geometry3D.get_closest_point_to_segment(cloud.node.position,a,b).distance_to(cloud.node.position) < 2.3: return false
 	var query := PhysicsRayQueryParameters3D.create(a, b, 1, [from.get_rid(), target.get_rid()])
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
@@ -450,12 +453,12 @@ func remote_step(unit: Node, delta: float) -> void:
 	unit.jump = false
 	unit.action_left = maxf(0, unit.action_left - delta)
 	advance_reload(unit, delta)
-	if unit.reload_left <= 0 and unit.mags > 0 and not unit.inspect_pose and (unit.rounds == 0 or (unit.reload and unit.rounds < 30)):
+	if unit.reload_left <= 0 and unit.mags > 0 and not unit.inspect_pose and (unit.rounds == 0 or (unit.reload and unit.rounds < unit.avatar.CAPACITY)):
 		start_unit_reload(unit)
 	unit.reload = false
 	unit.visual_ready = unit.action and unit.reload_left <= 0 and not unit.inspect_pose
 	if unit.action and unit.action_left <= 0 and unit.rounds > 0 and unit.reload_left == 0:
-		unit.action_left = 0.1
+		unit.action_left = Gear.ITEMS[unit.avatar.weapon][2]
 		unit.rounds -= 1
 		unit.note_pulse()
 		var direction := -Basis(Vector3.UP, unit.rotation.y).z
@@ -463,10 +466,11 @@ func remote_step(unit: Node, delta: float) -> void:
 		var origin: Vector3 = unit.global_position + Vector3.UP * 1.6
 		var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * 60, 5, [unit.get_rid()])
 		var hit := get_world_3d().direct_space_state.intersect_ray(query)
-		if not hit.is_empty(): damage(hit.collider, 12, unit.team)
+		if not hit.is_empty(): damage(hit.collider, Gear.ITEMS[unit.avatar.weapon][3], unit.team)
+		extra_pellets(unit,origin,direction,unit.team)
 
 func start_unit_reload(unit: Node) -> void:
-	unit.reload_duration = 3.0 if unit.rounds == 0 else 2.4
+	unit.reload_duration = float(Gear.ITEMS[unit.avatar.weapon][4]) + (0.6 if unit.rounds == 0 else 0.0)
 	unit.reload_left = unit.reload_duration
 	unit.visual_ready = false
 
@@ -474,13 +478,14 @@ func advance_reload(unit: Node, delta: float) -> void:
 	if unit.reload_left > 0.0:
 		unit.reload_left = maxf(0.0, unit.reload_left - delta)
 		if unit.reload_left == 0.0:
-			unit.rounds = 30
+			unit.rounds = unit.avatar.CAPACITY
 			unit.mags = maxi(0, unit.mags - 1)
 
 func local_pulse(contact: Dictionary) -> void:
 	if mode == "client" or player.health <= 0 or local_tag_cooldown > 0: return
-	local_tag_cooldown = 0.085
-	if not contact.is_empty(): damage(contact.collider, 12, local_team)
+	local_tag_cooldown = maxf(0.01,float(Gear.ITEMS[player.avatar.weapon][2])-0.02)
+	if not contact.is_empty(): damage(contact.collider, Gear.ITEMS[player.avatar.weapon][3], local_team)
+	extra_pellets(player,player.camera.global_position,-player.camera.global_basis.z,local_team)
 
 func damage(target: Node, amount: int, team: int) -> void:
 	if mode == "client": return
@@ -503,14 +508,14 @@ func broadcast() -> void:
 		player.avatar.rounds, player.avatar.mags, player.avatar.reload_left, 0.0,
 		player.avatar.reload_duration, player.get_real_velocity(), player.is_on_floor(),
 		player.sprinting, player.avatar.preview_time >= 0.0, player.avatar.visual_pulse_serial,
-		player.equipment.inspecting, player.avatar.reach_serial, player.avatar.reaching]]
+		player.equipment.inspecting, player.avatar.reach_serial, player.avatar.reaching,player.avatar.weapon]]
 	for id in actors:
 		var unit: Node = actors[id]
 		states.append([id, unit.team, unit.bot, unit.position, unit.rotation.y, unit.health,
 			unit.rounds, unit.mags, unit.reload_left, unit.flash, unit.reload_duration,
 			unit.get_real_velocity(), unit.is_on_floor(), unit.run,
 			unit.visual_ready or unit.visual_hold > 0.0, unit.pulse_event, unit.inspect_pose,
-			unit.reach_event, unit.avatar.reaching])
+			unit.reach_event, unit.avatar.reaching,unit.avatar.weapon])
 	if not multiplayer.get_peers().is_empty():
 		# Door pose follows the authority even if a closing leaf is held by
 		# a character. Ordered actor snapshots also correct door interpolation.
@@ -529,9 +534,12 @@ func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array, angle
 			district.doors.values()[i].target_angle = angles[i]
 	var seen := {}
 	for state in states:
-		if state.size() != 19: continue # Shared V3 actor snapshot; all devices use the same build.
+		if state.size() < 19: continue # Shared V3 actor snapshot; all devices use the same build.
 		var id: int = state[0]
 		if id == multiplayer.get_unique_id():
+			if state.size() >= 20:
+				player.avatar.weapon = state[19]
+				player.equipment.select(state[19])
 			if player.health > state[5]: player.take_damage(player.health - state[5])
 			var revived: bool = player.health == 0 and state[5] > 0
 			player.health = state[5]
@@ -561,6 +569,9 @@ func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array, angle
 			unit.reset_physics_interpolation()
 		unit.target_position = state[3]
 		unit.target_yaw = state[4]
+		if state.size() >= 20:
+			unit.avatar.weapon = state[19]
+			unit.equipment.select(state[19])
 		unit.health = state[5]
 		unit.rounds = state[6]
 		unit.mags = state[7]
@@ -576,3 +587,125 @@ func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array, angle
 		unit.snapshot_reaching = state[18]
 	for id in actors.keys():
 		if not seen.has(id): remove_actor(id)
+
+const Gear = preload("res://game/equipment/gear.gd")
+var switch_after := {}
+var throw_after := {}
+var projectiles: Array[Dictionary] = []
+var clouds: Array[Dictionary] = []
+
+func choose_weapon(id: int) -> void:
+	if mode == "client":
+		if client_ready: select_remote.rpc_id(1,id)
+	else: equip(player,id)
+
+@rpc("any_peer","reliable")
+func select_remote(id: int) -> void:
+	var unit = actors.get(multiplayer.get_remote_sender_id())
+	if mode == "host" and unit: equip(unit,id)
+
+func equip(unit: Node, id: int) -> void:
+	if id < 0 or id >= Gear.ITEMS.size() or unit.health <= 0: return
+	var now := Time.get_ticks_msec()
+	if now < int(switch_after.get(unit,0)): return
+	switch_after[unit] = now+250
+	var ammo = unit.avatar if unit == player else unit
+	if ammo.reload_left > 0: return
+	var stash: Dictionary = unit.get_meta("ammo_stash",{})
+	stash[unit.avatar.weapon] = Vector2i(ammo.rounds,ammo.mags)
+	unit.set_meta("ammo_stash",stash)
+	unit.avatar.weapon = id
+	unit.equipment.select(id)
+	var saved: Vector2i = stash.get(id,Vector2i(unit.avatar.CAPACITY,4))
+	ammo.rounds = saved.x
+	ammo.mags = saved.y
+
+func throw_item(kind: int) -> void:
+	if mode == "client":
+		if client_ready: throw_remote.rpc_id(1,kind)
+	else: launch(player,kind,local_team,-player.camera.global_basis.z)
+
+@rpc("any_peer","reliable")
+func throw_remote(kind: int) -> void:
+	var unit = actors.get(multiplayer.get_remote_sender_id())
+	if mode == "host" and unit:
+		var forward: Vector3 = -unit.global_basis.z*cos(unit.pitch)+Vector3.UP*sin(unit.pitch)
+		launch(unit,kind,unit.team,forward)
+
+func launch(unit: Node,kind: int,team_id: int,forward: Vector3) -> void:
+	if kind < 0 or kind > 2 or unit.health <= 0: return
+	var now := Time.get_ticks_msec()
+	if now < int(throw_after.get(unit,0)): return
+	throw_after[unit] = now+2300
+	var origin: Vector3 = unit.position+Vector3.UP*1.3
+	var motion := forward*9+Vector3.UP*3
+	show_throw(kind,origin,motion,team_id)
+	if mode == "host": show_throw.rpc(kind,origin,motion,team_id)
+
+func sphere(color: Color,radius: float,pos: Vector3) -> MeshInstance3D:
+	var n := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius*2
+	mesh.radial_segments = 10
+	mesh.rings = 6
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	if color.a < 1: mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mesh.material = mat
+	n.mesh = mesh
+	add_child(n)
+	n.position = pos
+	return n
+
+@rpc("authority","reliable")
+func show_throw(kind: int,pos: Vector3,v: Vector3,team_id: int) -> void:
+	var color: Color = [Color.CORAL,Color.SLATE_GRAY,Color.WHEAT][kind]
+	projectiles.append({"node":sphere(color,0.11,pos),"v":v,"time":1.3,"kind":kind,"team":team_id})
+
+func step_effects(delta: float) -> void:
+	for p in projectiles.duplicate():
+		var n: Node3D = p.node
+		p.v += Vector3.DOWN*14*delta
+		var next: Vector3 = n.position+p.v*delta
+		var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(n.position,next,1))
+		if hit.is_empty(): n.position = next
+		else:
+			n.position = hit.position+hit.normal*0.04
+			p.v = Vector3(p.v).bounce(hit.normal)*0.38
+		p.time -= delta
+		if p.time <= 0:
+			if mode != "client":
+				burst(p.kind,n.position,p.team)
+				if mode == "host": burst.rpc(p.kind,n.position,p.team)
+			n.queue_free()
+			projectiles.erase(p)
+	for cloud in clouds.duplicate():
+		cloud.time -= delta
+		cloud.node.scale = Vector3.ONE * clampf((cloud.life-cloud.time)*6,0.1,1.0)
+		if cloud.time <= 0:
+			cloud.node.queue_free()
+			clouds.erase(cloud)
+
+@rpc("authority","reliable")
+func burst(kind: int,pos: Vector3,team_id: int) -> void:
+	var life := 5.0 if kind == 1 else 0.22
+	var tint: Color = [Color(1,0.44,0.12,0.48),Color(0.42,0.48,0.52,0.9),Color(1,0.97,0.8,0.65)][kind]
+	clouds.append({"node":sphere(tint,2.3,pos),"time":life,"life":life,"kind":kind})
+	if kind == 1: return
+	var units := actors.values()
+	units.append(player)
+	for unit in units:
+		var eye: Vector3 = unit.position+Vector3.UP
+		var distance := eye.distance_to(pos)
+		if distance > 5 or not get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(pos,eye,1)).is_empty(): continue
+		if kind == 2:
+			if unit == player: player.blind = maxf(player.blind,2.0-distance*0.25)
+			elif mode != "client": unit.action_left = maxf(unit.action_left,1.7)
+		elif mode != "client": damage(unit,roundi(48*(1-distance/5)),team_id)
+
+func extra_pellets(unit: Node,origin: Vector3,direction: Vector3,team_id: int) -> void:
+	for i in range(1,Gear.pellets(unit.avatar.weapon)):
+		var ray := (direction+Vector3(randf_range(-0.06,0.06),randf_range(-0.06,0.06),randf_range(-0.06,0.06))).normalized()
+		var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(origin,origin+ray*40,5,[unit.get_rid()]))
+		if not hit.is_empty(): damage(hit.collider,Gear.ITEMS[unit.avatar.weapon][3],team_id)

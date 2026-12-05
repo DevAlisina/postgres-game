@@ -111,6 +111,7 @@ func _process(delta: float) -> void:
 		rotation.y = 0.2 + inspection_angle
 
 func visual_effect_position() -> Vector3:
+	if alternate: return tip.global_position
 	if third_person:
 		return art.to_global(shared_effect_position)
 	if is_instance_valid(effect_marker):
@@ -121,7 +122,62 @@ func visual_effect_position() -> Vector3:
 	return global_position
 
 func pose_magazine(remaining: float, duration: float) -> void:
+	if alternate:
+		var t := 1.0 - remaining/maxf(duration,0.001) if remaining > 0 else 1.0
+		clip.position.y = -0.068 - 0.11 * (smoothstep(0.05,0.32,t)-smoothstep(0.46,0.69,t))
+		slide.position.x = -0.18 + ((0.27 if weapon>=10 else 0.57)+(weapon%5)*0.018)*0.69 - 0.035*sin(PI*smoothstep(0.71,0.98,t))
 	if magazine:
 		var phase := 1.0 - remaining / maxf(duration, 0.001) if remaining > 0 else 1.0
 		var travel := smoothstep(0.15,0.42,phase) * (1.0-smoothstep(0.55,0.82,phase))
 		magazine.position = magazine_rest + Vector3.DOWN * travel * 0.82
+		art.rotation.x = 0.085*sin(PI*smoothstep(0.76,1.0,phase))
+
+var weapon := 0
+var alternate: Node3D
+var clip: Node3D
+var slide: Node3D
+var tip: Node3D
+
+func select(id: int) -> void:
+	if weapon == id: return
+	weapon = id
+	if alternate:
+		alternate.free()
+		alternate = null
+	art.visible = id == 0
+	if id == 0: return
+	var gear = preload("res://game/equipment/gear.gd")
+	var style := id % 5
+	var compact := id >= 10
+	var scatter := id >= 5 and id < 10
+	var length := (0.27 if compact else 0.57) + style*0.018
+	var tint := Color(gear.COLORS[style])
+	alternate = Node3D.new()
+	add_child(alternate)
+	var rear := -0.18
+	gear.part(alternate,Vector3(length*0.65,0.072,0.055),Vector3(rear+length*0.32,0.035,0),tint)
+	slide = gear.part(alternate,Vector3(length*0.46,0.042,0.048),Vector3(rear+length*0.69,0.055,0),tint.lightened(0.22))
+	var tube := gear.part(alternate,Vector3(length*0.34,0.035,0.04),Vector3(rear+length*0.84,0.035,0),Color("#303339"))
+	if scatter:
+		gear.part(alternate,Vector3(length*0.42,0.039,0.05),tube.position+Vector3(-0.035,-0.037,0),tint.darkened(0.3))
+	gear.part(alternate,Vector3(0.058,0.115,0.046),Vector3(-0.14,-0.044,0),tint.darkened(0.36)).rotation.z = -0.23
+	if not compact:
+		gear.part(alternate,Vector3(0.16,0.062+style*0.005,0.046),Vector3(-0.245,0.01,0),tint)
+	match style:
+		0:
+			gear.part(alternate,Vector3(0.038,0.032,0.029),Vector3(-0.08,0.083,0),tint.darkened(0.4))
+		1:
+			gear.part(alternate,Vector3(length*0.39,0.032,0.036),tube.position+Vector3(-0.02,0,0.036),tint)
+		2:
+			gear.part(alternate,Vector3(0.084,0.025,0.031),Vector3(-0.085,0.105,0),tint)
+			for x in [-0.115,-0.055]:
+				gear.part(alternate,Vector3(0.016,0.029,0.022),Vector3(x,0.085,0),tint)
+		3:
+			for i in range(4):
+				gear.part(alternate,Vector3(0.012,0.05,0.064),Vector3(-0.07+i*0.028,0.045,0),tint.darkened(0.45))
+		4:
+			gear.part(alternate,Vector3(0.077,0.062,0.063),tube.position+Vector3(length*0.12,0,0),tint.darkened(0.25))
+	clip = gear.part(alternate,Vector3(0.043,0.065+style*0.008,0.038),Vector3(-0.14 if compact else -0.046,-0.068,0),Color("#292e38"))
+	tip = Node3D.new()
+	alternate.add_child(tip)
+	tip.position = Vector3(rear+length,0.035,0)

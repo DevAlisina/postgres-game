@@ -13,6 +13,10 @@ func _draw() -> void:
 	var screen := get_viewport_rect().size
 	if not is_instance_valid(player):
 		return
+	for i in range(3):
+		var rect: Rect2 = player.gear_button(i)
+		draw_rect(rect,Color("#152631dd"))
+		draw_string(ThemeDB.fallback_font,rect.position+Vector2(0,24),["Loadout",["Frag","Smoke","Flash"][player.throwable],"Throw"][i],HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,14)
 	var center := screen * 0.5
 	var equipment_center: Vector2 = player.equipment_button_center()
 	var active: bool = player.equipment.inspecting
@@ -29,8 +33,8 @@ func _draw() -> void:
 	draw_rect(slot, Color("#13202bed"))
 	draw_rect(Rect2(slot.position, Vector2(3, slot.size.y)), Color("#75d6cf"))
 	var a = player.avatar
-	draw_string(ThemeDB.fallback_font, slot.position + Vector2(12,19), "R03", HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
-	draw_string(ThemeDB.fallback_font, slot.position + Vector2(62,19), "%d / %d     MAG %d / %d" % [a.rounds,a.CAPACITY,a.mags,a.MAX_MAGS], HORIZONTAL_ALIGNMENT_LEFT,-1,15)
+	draw_string(ThemeDB.fallback_font, slot.position + Vector2(12,19), str(a.Gear.ITEMS[a.weapon][0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
+	draw_string(ThemeDB.fallback_font, slot.position + Vector2(100,19), "%d / %d     MAG %d / %d" % [a.rounds,a.CAPACITY,a.mags,a.MAX_MAGS], HORIZONTAL_ALIGNMENT_LEFT,-1,15)
 	var icon := slot.position + Vector2(12,28)
 	var shape := PackedVector2Array()
 	for vertex in [Vector2(0,0),Vector2(29,0),Vector2(31,-2),Vector2(67,-2),Vector2(67,0),Vector2(82,0),Vector2(82,2),Vector2(51,3),Vector2(48,11),Vector2(42,10),Vector2(42,4),Vector2(31,4),Vector2(27,10),Vector2(24,9),Vector2(25,4),Vector2(0,7)]:
@@ -123,6 +127,9 @@ func _draw() -> void:
 				var k := i * 2
 				indices.append_array(PackedInt32Array([k, k+1, k+2, k+1, k+3, k+2]))
 		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), indices, vertices, colors)
+
+	if player.blind > 0:
+		draw_rect(Rect2(Vector2.ZERO,screen),Color(0.92,0.92,0.86,minf(0.82,player.blind)))
 
 func hint(screen: Vector2, message: String) -> void:
 	var font := ThemeDB.fallback_font

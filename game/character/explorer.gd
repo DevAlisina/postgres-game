@@ -34,9 +34,12 @@ const RECOIL_ROT_DAMPING := 22.0
 signal preview_pulse
 var preview_time := -1.0
 var fire_preview_held := false
-const CAPACITY := 30
+const Gear = preload("res://game/equipment/gear.gd")
+var weapon := 0
+var CAPACITY: int:
+	get: return Gear.ITEMS[weapon][1]
 const MAX_MAGS := 4
-var rounds := CAPACITY
+var rounds := 30
 var mags := MAX_MAGS
 var reload_left := 0.0
 var reload_duration := 0.0
@@ -45,12 +48,12 @@ var stride := 0.0
 var stride_weight := 0.0
 
 func spread_pixels() -> float:
-	return 2.0 + minf(recoil_pos.length() * 260.0, 12.0) + 6.0 * jump_weight + 3.0 * stride_weight
+	return float(Gear.ITEMS[weapon][5]) + minf(recoil_pos.length() * 260.0, 12.0) + 6.0 * jump_weight + 3.0 * stride_weight
 
 func start_reload() -> void:
 	if reload_left > 0 or mags <= 0 or rounds == CAPACITY or reaching or not carrying_equipment:
 		return
-	reload_duration = 3.0 if rounds == 0 else 2.4
+	reload_duration = float(Gear.ITEMS[weapon][4]) + (0.6 if rounds == 0 else 0.0)
 	reload_left = reload_duration
 	preview_time = -1
 	ready_hold = 0
@@ -199,7 +202,7 @@ func advance_fire_preview(delta: float) -> void:
 			fire_cooldown -= delta
 			while fire_cooldown <= 0.0 and (fire_preview_held or preview_time - delta < READY_RISE_TIME):
 				trigger_shot()
-				fire_cooldown += FIRE_INTERVAL
+				fire_cooldown += float(Gear.ITEMS[weapon][2])
 				if not fire_preview_held:
 					break
 			if not fire_preview_held:
