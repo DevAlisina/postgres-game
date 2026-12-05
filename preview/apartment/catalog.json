@@ -1,0 +1,192 @@
+[
+  {
+    "name": "132 · S-07 vinyl sofa",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      2.22,
+      1.054,
+      0.907
+    ],
+    "path": "res://preview/apartment/models/132_vinyl_sofa.glb"
+  },
+  {
+    "name": "133 · Reclining club chair",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      0.94,
+      1.147,
+      0.925
+    ],
+    "path": "res://preview/apartment/models/133_armchair.glb"
+  },
+  {
+    "name": "134 · Low service table",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      1.18,
+      0.492,
+      0.62
+    ],
+    "path": "res://preview/apartment/models/134_coffee_table.glb"
+  },
+  {
+    "name": "135 · Home terminal CRT television",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      0.85,
+      0.67,
+      0.666
+    ],
+    "path": "res://preview/apartment/models/135_crt_television.glb"
+  },
+  {
+    "name": "136 · Analog radio receiver",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      0.64,
+      0.824,
+      0.352
+    ],
+    "path": "res://preview/apartment/models/136_radio_receiver.glb"
+  },
+  {
+    "name": "137 · Thermal refrigerator",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      0.67,
+      1.825,
+      0.818
+    ],
+    "path": "res://preview/apartment/models/137_refrigerator.glb"
+  },
+  {
+    "name": "138 · Four-ring cooking range",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      0.65,
+      0.987,
+      0.787
+    ],
+    "path": "res://preview/apartment/models/138_cooking_range.glb"
+  },
+  {
+    "name": "139 · Integrated kitchen sink",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      1.16,
+      1.265,
+      0.728
+    ],
+    "path": "res://preview/apartment/models/139_kitchen_sink.glb"
+  },
+  {
+    "name": "140 · Apartment dining table",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      1.38,
+      0.822,
+      0.84
+    ],
+    "path": "res://preview/apartment/models/140_dining_table.glb"
+  },
+  {
+    "name": "141 · Tubular dining chair",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      0.49,
+      1.008,
+      0.509
+    ],
+    "path": "res://preview/apartment/models/141_dining_chair.glb"
+  },
+  {
+    "name": "142 · Single bed with bedding",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      1.08,
+      1.085,
+      2.095
+    ],
+    "path": "res://preview/apartment/models/142_single_bed.glb"
+  },
+  {
+    "name": "143 · Twin-door wardrobe",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      1.13,
+      1.948,
+      0.738
+    ],
+    "path": "res://preview/apartment/models/143_wardrobe.glb"
+  },
+  {
+    "name": "144 · Bedside drawer cabinet",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      0.55,
+      0.73,
+      0.553
+    ],
+    "path": "res://preview/apartment/models/144_nightstand.glb"
+  },
+  {
+    "name": "145 · Adjustable arc floor lamp",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      0.36,
+      1.38,
+      0.702
+    ],
+    "path": "res://preview/apartment/models/145_floor_lamp.glb"
+  },
+  {
+    "name": "146 · Bookcase with worn volumes",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      0.95,
+      1.822,
+      0.354
+    ],
+    "path": "res://preview/apartment/models/146_bookcase.glb"
+  },
+  {
+    "name": "147 · Front-loading washing machine",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      0.61,
+      0.9,
+      0.728
+    ],
+    "path": "res://preview/apartment/models/147_washing_machine.glb"
+  },
+  {
+    "name": "148 · Wall intercom and keypad",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      0.25,
+      0.44,
+      0.264
+    ],
+    "path": "res://preview/apartment/models/148_wall_intercom.glb"
+  },
+  {
+    "name": "149 · Ceramic bathroom vanity",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      0.71,
+      1.104,
+      0.598
+    ],
+    "path": "res://preview/apartment/models/149_bathroom_vanity.glb"
+  },
+  {
+    "name": "150 · Compact ceramic toilet",
+    "category": "NEW · Apartment interiors",
+    "dimensions": [
+      0.47,
+      1,
+      0.782
+    ],
+    "path": "res://preview/apartment/models/150_toilet.glb"
+  }
+]
