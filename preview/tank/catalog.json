@@ -1,0 +1,12 @@
+[
+  {
+    "name": "154 \u00b7 Sector 07 armored tank",
+    "category": "Vehicles",
+    "dimensions": [
+      4.055,
+      3.715,
+      7.756
+    ],
+    "path": "res://preview/tank/models/154_sector07_tank.glb"
+  }
+]
