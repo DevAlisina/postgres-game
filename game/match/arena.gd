@@ -2,6 +2,8 @@ extends Node3D
 ## Shared offline/listen-server simulation. Only the authority decides scores,
 ## health, spawns, positions and bot behaviour. Clients send bounded inputs.
 const Actor = preload("res://game/match/arena_actor.gd")
+const Discovery = preload("res://game/match/lan_discovery.gd")
+var discovery := Discovery.new()
 const PORT := 24567
 const MAX_CLIENTS := 7
 const MAX_BOTS := 12
@@ -33,6 +35,7 @@ var host_addresses := ""
 
 func _ready() -> void:
 	name = "Arena"
+	add_child(discovery)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	build_grid()
 	multiplayer.peer_connected.connect(_peer_connected)
@@ -121,6 +124,7 @@ func host(port: int = PORT) -> bool:
 			ips.append(ip)
 	host_port = port
 	host_addresses = ", ".join(ips)
+	discovery.start_host(port, "sector07")
 	update_host_status()
 	return true
 
@@ -143,10 +147,19 @@ func join(address: String, port: int = PORT) -> bool:
 	status = "Connecting..."
 	return true
 
-func disconnect_session() -> void:
+func shutdown_network() -> void:
+	discovery.stop()
 	if mode == "offline": return
+	mode = "offline"
 	multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+
+func _exit_tree() -> void:
+	shutdown_network()
+
+func disconnect_session() -> void:
+	if mode == "offline": return
+	shutdown_network()
 	for id in actors.keys():
 		remove_actor(id)
 	mode = "offline"
@@ -175,6 +188,7 @@ func _connected() -> void:
 
 func update_host_status() -> void:
 	status = "Hosting UDP %d · %d connected\n%s" % [host_port, multiplayer.get_peers().size(), host_addresses]
+	if discovery.mode != "host": status += "\nDiscovery unavailable; manual IP still works."
 
 func _peer_connected(_id: int) -> void:
 	if mode == "host":

@@ -89,7 +89,10 @@ func verify() -> void:
 	print("Android Mobile rendering profile OK (headless configuration test).")
 	var menu = scene.get_node("DebugMenu")
 	assert(not menu.opened)
+	var pause_menu: Node = scene.get_node("PauseMenu")
 	menu.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	assert(pause_menu.opened and not menu.opened and paused)
+	pause_menu.open_settings()
 	assert(menu.opened and paused and menu.panel.visible)
 	for profile in menu.settings.PROFILES:
 		menu.settings.select_profile(profile)
@@ -120,12 +123,15 @@ func verify() -> void:
 	menu.settings.apply(scene)
 	menu.change("overlay", true)
 	menu.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
-	assert(not menu.opened and not paused and menu.overlay.visible)
+	assert(not menu.opened and pause_menu.opened and paused)
+	menu.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	assert(not menu.opened and not pause_menu.opened and not paused and menu.overlay.visible)
 	await create_timer(0.5).timeout
 	assert(not menu.overlay.stats.text.is_empty())
 	menu.overlay.set_active(false)
 	# Exercise the entire benchmark at accelerated timings, including JSON and restore.
 	menu.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	pause_menu.open_settings()
 	menu.change("scale", 0.8)
 	menu.change("occlusion", false)
 	menu.change("lod_threshold", 2.5)
@@ -184,6 +190,7 @@ func verify() -> void:
 	assert(scene.player.camera.current and menu.panel.visible)
 	DirAccess.remove_absolute(result.location)
 	menu.toggle_menu()
+	pause_menu.resume()
 	menu.overlay.set_active(false)
 	print("Benchmark: 24 geometry, 22 lighting and 28 legacy stages; five profiles, JSON, cancellation and restoration OK.")
 	# Avoid leaving test configuration in user storage.

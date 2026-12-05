@@ -2,7 +2,7 @@
 
 First-person 3D Android prototype in Godot 4.7.2. The former loading yard, warehouse, service annex and bunker have been replaced by Sector 07: a 50 × 50 metre retro-industrial night district, with 25 geometry chunks, 16 coloured street lights, fog, glow, baked direct/indirect illumination, contact occlusion, emissive spill and precomputed environment reflections.
 
-Open `project.godot` in Godot and run `game/sector07/district.tscn`. The district geometry, world environment and lights are visible and editable in the editor. The player, HUD, ground and simplified collision bodies are attached at runtime. On desktop, click to capture the mouse, use WASD to walk, Shift + forward to sprint, and press Esc to open/close the debug menu in debug builds. On Android, drag the left half of the screen to move and the right half to look around. Push the movement stick into the forward outer arc to sprint; retreat from the outer arc to resume walking. The system Back event opens/closes Debug Settings in debug builds.
+Open `project.godot` in Godot and run the project to enter the main menu. For direct scene editing, open `game/sector07/district.tscn`. The district geometry, world environment and lights are visible and editable in the editor. The player, HUD, ground and simplified collision bodies are attached at runtime. On desktop, click to capture the mouse, use WASD to walk, Shift + forward to sprint, and press Esc to open the pause menu (Resume / Settings / Exit). On Android, drag the left half of the screen to move and the right half to look around. Push the movement stick into the forward outer arc to sprint; retreat from the outer arc to resume walking. The system Back event opens the pause menu; Settings opens the original Debug drawer.
 
 ## Android builds
 
@@ -201,12 +201,12 @@ The first-person body is now the articulated POSTGRES Explorer from the V08 Char
 - Default match: five red and five blue NPCs, with the local player on blue.
   NPCs use a shared obstacle-aware A* grid, low-detail animated models, team
   markers and staggered decisions. Eliminated participants respawn after 2.5 s.
-- Open the Debug drawer (Escape / Android Back). In **Arena / Multiplayer**,
+- Open the Debug drawer through Escape / Android Back → Settings. In **Arena / Multiplayer**,
   each team's NPC count can be adjusted from 0 to 12. Changes apply immediately
   on the host/offline; clients display the host's counts.
 - On one device choose **Host listen server** (default UDP 24567). On another
   device running the same build on the same LAN, enter the host's IP and UDP
-  port and choose **Join server**. There is no discovery, relay or matchmaking.
+  port and choose **Join server**. The title screen also supports local discovery. There is no internet relay or matchmaking.
   Allow the UDP port through the host firewall if necessary.
 - The host continues to play while serving. It simulates remote input and all
   NPCs, decides health, ammo, scores and respawns, and sends snapshots at 20 Hz.
@@ -251,3 +251,30 @@ The first-person body is now the articulated POSTGRES Explorer from the V08 Char
   still require confirmation.
 - The Android workflow runs the expanded offline arena smoke test and the
   independent two-process LAN test (`bash tools/run_listen_smoke.sh`).
+
+### Main menu and local discovery
+
+- The title screen renders the existing medium-detail Explorer in its live
+  Idle animation, in an isolated viewport with warm key, cool fill, red rim
+  and filmic color grading. The right column offers Single player, Join
+  multiplayer, Create multiplayer, and Settings.
+- Single/Create select a map from the shared catalogue and then Start.
+  Sector 07 is currently the only map; Create starts the existing listen
+  server on UDP 24567.
+- Join broadcasts a versioned discovery query to UDP 24568 while the page is
+  open. The host replies by unicast with its device model, selected map, and
+  game port. Its address is taken from the UDP sender. Tap a discovered host
+  to join, or enter an IP / IP:port and press Start (bare IPv6 or [IPv6]:port
+  also works). The default game port is 24567. The connection page times out
+  after 12 seconds and returns to the main menu on failure. Broadcast
+  availability depends on the local Wi-Fi; manual IP is always available.
+- Main-menu Settings loads Sector 07 as the existing settings preview,
+  retaining the original Debug drawer and benchmark controls. Close returns
+  to the title screen. In-game Escape / Android Back opens Resume, Settings,
+  Exit. Only offline play pauses; a LAN host continues serving other players.
+  Exit closes the match and discovery socket before returning to the menu.
+- The CI menu test checks main/menu navigation, settings, input locking,
+  address parsing, and discovery lifecycle. The two-process LAN test joins
+  through the discovered-device row on the actual title screen. Loopback is
+  used as the query destination in CI; Wi-Fi broadcasts and the cinematic
+  portrait's physical GPU appearance still need on-device verification.

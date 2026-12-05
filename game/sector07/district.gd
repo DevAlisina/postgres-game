@@ -4,6 +4,8 @@ const Arena = preload("res://game/match/arena.gd")
 const Player = preload("res://game/player.gd")
 const HUD = preload("res://game/hud.gd")
 const DebugMenu = preload("res://game/debug/debug_menu.gd")
+const PauseMenu = preload("res://game/ui/pause_menu.gd")
+const Flow = preload("res://game/ui/game_flow.gd")
 const WetSurface = preload("res://game/sector07/wet_surface.gdshader")
 const BakedSurface = preload("res://game/sector07/baked_surface.gdshader")
 const OptimizedSurface = preload("res://game/sector07/optimized_surface.gdshader")
@@ -63,8 +65,8 @@ func apply_android_render_profile() -> void:
 		RenderingServer.get_video_adapter_api_version())
 
 func _ready() -> void:
-	if not OS.is_debug_build():
-		get_tree().quit_on_go_back = true
+	get_tree().quit_on_go_back = false
+	var launch := Flow.consume()
 	culled_shader.code = OptimizedSurface.code.replace("cull_disabled", "cull_back")
 	apply_city_materials($Sector07Geometry)
 	create_city_occluders()
@@ -84,11 +86,30 @@ func _ready() -> void:
 	hud.player = player
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(hud)
-	if OS.is_debug_build():
-		var debug_menu := DebugMenu.new()
-		debug_menu.name = "DebugMenu"
-		debug_menu.district = self
-		add_child(debug_menu)
+	var debug_menu := DebugMenu.new()
+	debug_menu.name = "DebugMenu"
+	debug_menu.district = self
+	add_child(debug_menu)
+	var pause_menu := PauseMenu.new()
+	pause_menu.name = "PauseMenu"
+	pause_menu.district = self
+	pause_menu.debug = debug_menu
+	debug_menu.navigation = pause_menu
+	debug_menu.closed.connect(pause_menu.settings_closed)
+	add_child(pause_menu)
+	# Scene entry uses the same arena operations as the original debug controls.
+	match launch.get("mode", "offline"):
+		"host":
+			if not arena.host(int(launch.get("port", Flow.DEFAULT_PORT))):
+				pause_menu.exit_with_reason.call_deferred(arena.status)
+		"join":
+			if arena.join(str(launch.get("address", "")), int(launch.get("port", Flow.DEFAULT_PORT))):
+				pause_menu.begin_connection()
+			else:
+				pause_menu.exit_with_reason.call_deferred(arena.status)
+		"settings":
+			pause_menu.show_front_settings()
+
 	if DisplayServer.get_name() != "headless":
 		var ambience := AudioStreamPlayer.new()
 		ambience.stream = preload("res://game/audio/hum.wav")

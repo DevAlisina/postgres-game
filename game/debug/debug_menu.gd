@@ -5,6 +5,8 @@ const Overlay = preload("res://game/debug/performance_overlay.gd")
 const Benchmark = preload("res://game/debug/render_benchmark.gd")
 
 var district: Node
+var navigation: Node
+signal closed
 var settings := Settings.new()
 var overlay := Overlay.new()
 var panel := PanelContainer.new()
@@ -51,12 +53,14 @@ func _ready() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready():
-		toggle_menu()
+		if is_instance_valid(navigation): navigation.navigate_back()
+		else: toggle_menu()
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.physical_keycode == KEY_ESCAPE and event.pressed and not event.echo:
 		get_viewport().set_input_as_handled()
-		toggle_menu()
+		if is_instance_valid(navigation): navigation.navigate_back()
+		else: toggle_menu()
 
 func toggle_menu() -> void:
 	if benchmark.active: return
@@ -88,6 +92,7 @@ func toggle_menu() -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			district.player.mouse_captured = true
 		overlay.set_active(settings.values.overlay)
+		closed.emit()
 
 func build_menu() -> void:
 	add_child(panel)

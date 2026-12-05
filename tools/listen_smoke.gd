@@ -1,16 +1,19 @@
 extends SceneTree
 const TEST_PORT := 24671
+const Flow = preload("res://game/ui/game_flow.gd")
 
 func _initialize() -> void:
 	call_deferred("verify")
 
 func verify() -> void:
-	var scene: Node3D = load("res://game/sector07/district.tscn").instantiate()
-	root.add_child(scene)
-	var arena: Node = scene.arena
-	arena.set_counts(0,0)
+	var scene: Node3D
+	var arena: Node
 	var is_host := "--host" in OS.get_cmdline_user_args()
 	if is_host:
+		scene = load("res://game/sector07/district.tscn").instantiate()
+		root.add_child(scene)
+		arena = scene.arena
+		arena.set_counts(0,0)
 		assert(arena.host(TEST_PORT))
 		print("HOST_READY")
 		var remote: Node
@@ -32,11 +35,29 @@ func verify() -> void:
 		print("PASS: host spawned and simulated client")
 		arena.disconnect_session()
 	else:
-		assert(arena.join("127.0.0.1", TEST_PORT))
+		# Use the real title screen and click the discovered device row. Loopback
+		# query target makes the test stable in CI's isolated network namespace.
+		assert(change_scene_to_file(Flow.MENU) == OK)
+		await scene_changed
+		var menu: Node = current_scene
+		menu.show_join()
+		assert(menu.discovery.start_scan("127.0.0.1"))
+		var deadline := Time.get_ticks_msec() + 4000
+		while menu.discovery.servers.is_empty() and Time.get_ticks_msec() < deadline:
+			await process_frame
+		assert(menu.discovery.servers.size() == 1)
+		assert(menu.entries.get_child(0) is Button)
+		assert(str(TEST_PORT) in menu.entries.get_child(0).text)
+		menu.entries.get_child(0).pressed.emit()
+		await scene_changed
+		scene = current_scene
+		arena = scene.arena
+		var pause_menu: Node = scene.get_node("PauseMenu")
 		for i in range(600):
 			await physics_frame
-			if arena.client_ready and arena.has_local_snapshot: break
-		assert(arena.client_ready and arena.has_local_snapshot)
+			if arena.client_ready and arena.has_local_snapshot and not pause_menu.connecting: break
+		assert(arena.client_ready and arena.has_local_snapshot and not pause_menu.connecting)
+		assert(not scene.player.menu_open)
 		var start: Vector3 = scene.player.position
 		scene.player.stick_offset = Vector2(0,-40)
 		for i in range(120): await physics_frame
