@@ -25,6 +25,7 @@ func verify() -> void:
 				break
 		assert(is_instance_valid(remote))
 		assert(arena.participant_name(remote.participant_id) == "Join Pilot")
+		assert(arena.human_team_roster().size()==1 and remote.marker.text=="2")
 		var start: Vector3 = remote.position
 		for i in range(160): await physics_frame
 		assert(remote.position.distance_to(start) > 0.6, "Host must simulate remote input")
@@ -104,6 +105,7 @@ func verify() -> void:
 		assert(arena.received_audio_events > 0,"Reliable audio event must reach the client")
 		assert(arena.actors.size() == 4)
 		assert(arena.participant_name(1) == "Host Pilot" and arena.participant_team(1) == 0)
+		assert(arena.human_team_roster().size()==1 and arena.local_number==2 and arena.actors[1].marker.text=="1")
 		assert(scene.player.avatar.reload_duration == 3.0 and scene.player.avatar.reload_left > 0.0)
 		var host_actor: Node = arena.actors[1]
 		for i in range(30):

@@ -26,6 +26,9 @@ func verify() -> void:
 				break
 		assert(is_instance_valid(remote))
 		assert(arena.participant_name(remote.participant_id) == "Block Guest" and remote.team == 1 and arena.local_team == 1)
+		assert(remote.marker.text=="2" and arena.participant_number(remote.participant_id)==2)
+		var roster: Array = arena.human_team_roster()
+		assert(roster.size()==2 and roster[0].number==1 and roster[1].number==2)
 		# The new round warmup confines participants to their spawn area.
 		# Wait for the actual authoritative phase before relocating the test actor.
 		for i in range(900):
@@ -40,6 +43,7 @@ func verify() -> void:
 			if not door.opened: break
 		assert(not door.opened and remote.reach_event>0)
 		arena.set_counts(1,1)
+		scene.player.health = 73
 		for i in range(120): await physics_frame
 		assert(absf(door.rotation.y-door.closed_angle)<0.04)
 		print("PASS: Block 12 authoritative door and two NPCs")
@@ -73,6 +77,9 @@ func verify() -> void:
 			await physics_frame
 			if arena.client_ready and arena.has_local_snapshot and not scene.get_node("PauseMenu").connecting: break
 		assert(arena.client_ready and arena.has_local_snapshot and not scene.player.menu_open)
+		assert(arena.local_number==2 and arena.actors[1].marker.text=="1")
+		var roster: Array = arena.human_team_roster()
+		assert(roster.size()==2 and roster[0].number==1 and roster[1].number==2 and roster[1].local)
 		assert(not scene.doors["0_01"].opened,"Late join must receive current door state")
 		# The client must receive the same live phase before testing a distant door.
 		for i in range(900):
@@ -90,13 +97,20 @@ func verify() -> void:
 			if not door.opened and absf(door.rotation.y-door.closed_angle)<0.05 and arena.counts==[1,1]: break
 		assert(not door.opened and absf(door.rotation.y-door.closed_angle)<0.05)
 		assert(arena.counts==[1,1] and arena.actors.size()==3)
+		for i in range(60):
+			if arena.human_team_roster()[0].hp <= 73: break
+			await physics_frame
+		roster = arena.human_team_roster()
+		assert(roster.size()==2 and roster[0].hp<=73 and roster[0].name=="Block Host" and roster[1].name=="Block Guest")
+		for unit in arena.actors.values():
+			if unit.bot: assert(unit.marker.text=="B%d" % -unit.participant_id)
 		for i in range(90):
 			if arena.round_phase == "results": break
 			await physics_frame
 		assert(arena.round_phase == "results")
 		var host_rows: Array = arena.standings.filter(func(row): return row[0] == 1)
 		var guest_rows: Array = arena.standings.filter(func(row): return row[0] == arena.multiplayer.get_unique_id())
-		assert(host_rows.size() == 1 and host_rows[0][4] == "Block Host" and host_rows[0][5] == 1)
-		assert(guest_rows.size() == 1 and guest_rows[0][4] == "Block Guest" and guest_rows[0][5] == 1)
-		print("PASS: discovery, manual map redirect, door pose and NPC snapshots; named team results with explicit same-team choice")
+		assert(host_rows.size() == 1 and host_rows[0][4] == "Block Host" and host_rows[0][5] == 1 and host_rows[0][6]=="1")
+		assert(guest_rows.size() == 1 and guest_rows[0][4] == "Block Guest" and guest_rows[0][5] == 1 and guest_rows[0][6]=="2")
+		print("PASS: discovery, manual map redirect, door pose and NPC snapshots; numbered team results, filtered human roster and synchronized HP")
 	quit()

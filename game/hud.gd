@@ -38,15 +38,15 @@ func _draw() -> void:
 		return
 	var center := screen * 0.5
 	var active: bool = player.equipment.inspecting
-	draw_health_row(Vector2(16, 16), player.health, 100)
 	if is_instance_valid(player.arena):
+		draw_team_roster(screen)
 		var tally: Array = player.arena.scores
-		var team: int = player.arena.local_team
 		draw_string(ThemeDB.fallback_font, Vector2(center.x - 100, 24), "BLUE %d" % tally[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("#68bcff"))
 		draw_string(ThemeDB.fallback_font, Vector2(center.x + 24, 24), "%d RED" % tally[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color("#ff777c"))
-		draw_string(ThemeDB.fallback_font, Vector2(16, 54), "TEAM: " + ("BLUE" if team == 0 else "RED"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
 		if player.health <= 0 and not player.editing_controls:
 			draw_string(ThemeDB.fallback_font, center + Vector2(-90,-45), "Rejoining arena…", HORIZONTAL_ALIGNMENT_CENTER, 180, 21, Color.WHITE)
+	else:
+		draw_health_row(Vector2(16,16),player.health,100)
 	var slot := begin_control("weapon", screen)
 	var a = player.avatar
 	var slot_font := ThemeDB.fallback_font
@@ -167,6 +167,42 @@ func hint(screen: Vector2, message: String) -> void:
 	draw_rect(Rect2(origin - Vector2(13, 20), Vector2(width + 26, 30)), Color(0.03, 0.06, 0.08, 0.83))
 	draw_string(font, origin, message, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
 
+func draw_team_roster(screen: Vector2) -> void:
+	var rows: Array = player.arena.human_team_roster()
+	if rows.is_empty(): return
+	var font := ThemeDB.fallback_font
+	var width := minf(210.0,maxf(106.0,screen.x*.5-118.0))
+	var row_height := minf(33.0,maxf(19.0,(screen.y*.47-20.0)/rows.size()))
+	for i in range(rows.size()):
+		var row: Dictionary = rows[i]
+		var origin := Vector2(12,12+i*row_height)
+		var box := Rect2(origin,Vector2(width,row_height-2))
+		var accent := Color("#2879b9") if row.team == 0 else Color("#bd3546")
+		draw_rect(box,Color("#192a38e8") if row.local else Color("#13202bd9"))
+		var r := minf(12.0,(row_height-5)*.5)
+		var center := origin+Vector2(r+4,(row_height-2)*.5)
+		draw_circle(center,r,accent,true,-1,true)
+		var size := maxi(9,mini(13,int(row_height*.48)))
+		var badge := str(row.number) if row.number > 0 else "…"
+		var baseline := (font.get_ascent(size)-font.get_descent(size))*.5
+		draw_string(font,center+Vector2(-r,baseline),badge,HORIZONTAL_ALIGNMENT_CENTER,2*r,size,Color.WHITE)
+		var left := r*2+10
+		var hp := clampi(int(row.hp),0,100)
+		var hp_label := "%d HP" % hp
+		var hp_width := font.get_string_size(hp_label,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x+4
+		var name_width := maxf(8,width-left-hp_width-6)
+		var nickname: String = row.name
+		while nickname.length() > 1 and font.get_string_size(nickname,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x > name_width:
+			nickname = nickname.left(-1)
+		if nickname != row.name and nickname.length() > 2: nickname = nickname.left(-1)+"…"
+		var line_y := row_height*.49
+		draw_string(font,origin+Vector2(left,line_y),nickname,HORIZONTAL_ALIGNMENT_LEFT,name_width,size,Color.WHITE)
+		draw_string(font,origin+Vector2(width-hp_width-3,line_y),hp_label,HORIZONTAL_ALIGNMENT_RIGHT,hp_width,size,Color("#c1d5de"))
+		var bar := Rect2(origin+Vector2(left,row_height-7),Vector2(width-left-6,3))
+		draw_rect(bar,Color("#3b454b"))
+		var hp_ink := Color("#75d6cf") if hp > 50 else (Color("#edc46e") if hp > 25 else Color("#ef626b"))
+		draw_rect(Rect2(bar.position,Vector2(bar.size.x*hp/100.0,bar.size.y)),hp_ink)
+
 func draw_health_row(origin: Vector2, current: int, maximum: int) -> void:
 	draw_rect(Rect2(origin,Vector2(148,22)),Color("#13202bed"))
 	draw_rect(Rect2(origin+Vector2(6,15),Vector2(136,4)),Color("#3b454b"))
@@ -257,7 +293,8 @@ func draw_round(screen: Vector2) -> void:
 			draw_rect(Rect2(left,y,width,row_height),Color("#192a38") if i%2 == 0 else Color("#13202b"))
 			if row[0] == multiplayer.get_unique_id():
 				draw_rect(Rect2(left,y,3,row_height),ink)
-			var values := [str(i+1),nickname,str(row[1]),str(row[2]),str(row[3])]
+			var badge: String = str(row[6]) if row.size() >= 7 else a.participant_badge(row[0])
+			var values := [str(i+1),"[%s] %s" % [badge,nickname],str(row[1]),str(row[2]),str(row[3])]
 			x = left
 			for col in range(values.size()):
 				var cell: float = cell_widths[col]

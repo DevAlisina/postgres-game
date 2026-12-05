@@ -33,6 +33,8 @@ var bot := true
 var model: Node3D
 var animator: AnimationPlayer
 var marker := Label3D.new()
+var marker_background := MeshInstance3D.new()
+var marker_material := StandardMaterial3D.new()
 var target_position := Vector3.ZERO
 var target_yaw := 0.0
 var replica := false
@@ -76,27 +78,29 @@ func _ready() -> void:
 	equipment.third_person = true
 	avatar.equipment_anchor.add_child(equipment)
 	Audio.ensure_buses()
-	marker.text = "BLUE" if team == 0 else "RED"
-	marker.modulate = Color("#68bcff") if team == 0 else Color("#ff777c")
-	marker.position.y = 2.02
-	marker.font_size = 24
-	marker.pixel_size = 0.006
+	# Both layers face the camera and retain world depth testing.
+	marker.text = "…"
+	marker.modulate = Color.WHITE
+	marker.outline_size = 0
+	marker.position.y = 2.10
+	marker.font_size = 32
+	marker.pixel_size = .004
 	marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	marker.render_priority = 1
 	add_child(marker)
-	var band := MeshInstance3D.new()
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.32
-	ring.outer_radius = 0.40
-	ring.rings = 16
-	ring.ring_segments = 8
-	var team_material := StandardMaterial3D.new()
-	team_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	team_material.albedo_color = marker.modulate
-	ring.material = team_material
-	band.mesh = ring
-	band.position.y = 0.07
-	band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(band)
+	var badge := QuadMesh.new()
+	badge.size = Vector2(.30,.20)
+	marker_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	marker_material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	marker_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	marker_material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	marker_material.albedo_color = Color("#2879b9") if team == 0 else Color("#bd3546")
+	badge.material = marker_material
+	marker_background.mesh = badge
+	marker_background.position = marker.position
+	marker_background.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(marker_background)
+	if bot and participant_id < 0: set_badge("B%d" % -participant_id)
 	indicator = MeshInstance3D.new()
 	var orb := SphereMesh.new()
 	orb.radius = 0.085
@@ -115,6 +119,13 @@ func _ready() -> void:
 	visual_position = position
 	if not replica: seen_pulse_event = 0
 
+func set_badge(value: String) -> void:
+	if marker.text == value: return
+	marker.text = value
+	# Permit longer identifiers after repeated joins without clipping.
+	if marker_background.mesh != null:
+		marker_background.mesh.size.x = maxf(.30,float(value.length())*.10+.08)
+
 func note_pulse() -> void:
 	pulse_event += 1
 	visual_hold = 0.28
@@ -124,6 +135,7 @@ func animate(delta: float) -> void:
 	var alive := health > 0
 	visible = alive or fall_time < 0.85
 	marker.visible = alive
+	marker_background.visible = alive
 	collision_layer = 4 if alive else 0
 	animator.active = alive
 	if not alive:

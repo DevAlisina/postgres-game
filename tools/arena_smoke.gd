@@ -9,7 +9,29 @@ func verify() -> void:
 	var arena: Node = scene.arena
 	assert(arena.actors.size() == 10)
 	assert(arena.counts == [5,5])
+	var solo_rows: Array = arena.human_team_roster()
+	assert(solo_rows.size()==1 and solo_rows[0].number==1 and solo_rows[0].hp==100)
+	var ally: Node = arena.add_actor(420,arena.local_team,false,arena.spawn_position(arena.local_team,7))
+	arena.set_participant_profile(420,arena.local_team,"Ally")
+	var opponent: Node = arena.add_actor(110,1-arena.local_team,false,arena.spawn_position(1-arena.local_team,7))
+	assert(arena.participant_number(420)==2 and arena.participant_number(110)==3)
+	assert(ally.marker.text=="2" and opponent.marker.text=="3")
+	ally.health = 0
+	ally.animate(.1)
+	assert(not ally.marker.visible and not ally.marker_background.visible)
+	var rows: Array = arena.human_team_roster()
+	assert(rows.size()==2 and rows[1].name=="Ally" and rows[1].hp==0)
+	ally.health = 100
+	ally.animate(.1)
+	assert(ally.marker.visible and ally.marker_background.visible and ally.marker.text=="2")
+	arena.remove_actor(420)
+	var next: Node = arena.add_actor(208,arena.local_team,false,arena.spawn_position(arena.local_team,7))
+	assert(next.marker.text=="4" and arena.participant_number(110)==3)
+	arena.remove_actor(208)
+	arena.remove_actor(110)
+	assert(arena.human_team_roster().size()==1)
 	var first: Node = arena.actors.values()[0]
+	assert(first.marker.text=="B1" and first.marker_background.mesh is QuadMesh)
 	var origin: Vector3 = first.position
 	for unit in arena.actors.values():
 		assert(not arena.grid.is_point_solid(arena.nearest_cell(unit.position)))
@@ -128,5 +150,5 @@ func verify() -> void:
 	assert(scene.player.health > 0)
 	await process_frame
 	assert(not hud.death_tint.visible)
-	print("PASS: team counts, pathfinding, movement, controls, two slots and manual reload, damage pulse, local death tint, respawn")
+	print("PASS: stable numbered badges, human-only roster, team counts, pathfinding, movement, controls, two slots and manual reload, damage pulse, local death tint, respawn")
 	quit()

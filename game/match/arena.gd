@@ -48,6 +48,33 @@ var standings: Array = []
 # Retain identity of participants who leave before results are calculated.
 var participant_profiles := {}
 var local_name := "Player"
+# UI identity is independent of ENet IDs and survives respawn/other departures.
+var next_human_number := 2
+var local_number := 1
+
+func local_participant_id() -> int:
+	return multiplayer.get_unique_id() if mode == "client" else 1
+
+func participant_number(id: int) -> int:
+	if id < 0: return -id
+	if id == local_participant_id(): return local_number
+	if id == 1: return 1
+	return int(participant_profiles.get(id,{}).get("number",0))
+
+func participant_badge(id: int) -> String:
+	var number := participant_number(id)
+	return ("B%d" % number if id < 0 else str(number)) if number > 0 else "…"
+
+func human_team_roster() -> Array:
+	var rows := []
+	var self_id := local_participant_id()
+	rows.append({"id":self_id,"number":local_number,"name":local_name,"team":local_team,"hp":player.health,"local":true})
+	for id in actors:
+		var unit: Node = actors[id]
+		if unit.bot or unit.team != local_team or id == self_id: continue
+		rows.append({"id":id,"number":participant_number(id),"name":participant_name(id),"team":unit.team,"hp":unit.health,"local":false})
+	rows.sort_custom(func(a,b): return a.number < b.number)
+	return rows
 
 func participant_name(id: int) -> String:
 	if id == (multiplayer.get_unique_id() if mode == "client" else 1): return local_name
@@ -57,9 +84,17 @@ func participant_team(id: int) -> int:
 	if id == (multiplayer.get_unique_id() if mode == "client" else 1): return local_team
 	return int(participant_profiles.get(id, {}).get("team", -1))
 
-func set_participant_profile(id: int, team: int, nickname: String) -> void:
+func set_participant_profile(id: int, team: int, nickname: String, number: int = 0) -> void:
 	var cleaned := Flow.clean_name(nickname)
-	participant_profiles[id] = {"team": team, "name": cleaned if not cleaned.is_empty() else ("NPC %d" % -id if id < 0 else "Player %d" % id)}
+	var previous: Dictionary = participant_profiles.get(id,{})
+	if number <= 0: number = int(previous.get("number",0))
+	if id < 0: number = -id
+	elif id == 1: number = 1
+	elif number == 0 and mode != "client":
+		number = next_human_number
+		next_human_number += 1
+	participant_profiles[id] = {"team": team, "name": cleaned if not cleaned.is_empty() else ("NPC %d" % -id if id < 0 else "Player %d" % id), "number":number}
+	if actors.has(id): actors[id].set_badge(participant_badge(id))
 
 
 func select_local_team(team: int) -> void:
@@ -93,7 +128,7 @@ func advance_round(delta: float) -> void:
 			if not ids.has(id): ids.append(id)
 		for id in ids:
 			var stats: Vector3i = personal_stats.get(id, Vector3i.ZERO)
-			standings.append([id, stats.x, stats.y, stats.z, participant_name(id), participant_team(id)])
+			standings.append([id, stats.x, stats.y, stats.z, participant_name(id), participant_team(id), participant_badge(id)])
 		standings.sort_custom(func(a: Array,b: Array):
 			if a[1] != b[1]: return a[1] > b[1]
 			if a[2] != b[2]: return a[2] < b[2]
@@ -234,6 +269,8 @@ func disconnect_session() -> void:
 	round_left = 0
 	standings.clear()
 	participant_profiles.clear()
+	next_human_number = 2
+	local_number = 1
 	status = "Offline"
 	local_team = 0
 	requested_team = -1
@@ -734,6 +771,7 @@ func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array, angle
 				player.loadout = [inventory[0],inventory[1]]
 				player.active_slot = inventory[2]
 				player.slot_ammo[1-player.active_slot] = Vector2i(inventory[3],inventory[4])
+				if inventory.size() >= 6: local_number = inventory[5]
 			if state[8] > 0:
 				player.avatar.reload_duration = maxf(float(state[10]), 0.001)
 				player.avatar.reload_left = state[8]
@@ -743,7 +781,12 @@ func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array, angle
 		seen[id] = true
 		if not actors.has(id):
 			add_actor(id, state[1], state[2], state[3])
-		if state.size() >= 21: set_participant_profile(id, state[1], str(state[20]))
+		if state.size() >= 21:
+			var number := 0
+			if not state[2] and state.size() >= 22:
+				var inventory: PackedInt32Array = state[21]
+				if inventory.size() >= 6: number = inventory[5]
+			set_participant_profile(id, state[1], str(state[20]),number)
 		var unit: Node = actors[id]
 		if unit.position.distance_to(state[3]) > 5.0:
 			unit.position = state[3]
@@ -780,7 +823,7 @@ func loadout_state(unit: Node) -> PackedInt32Array:
 	var stash: Dictionary = unit.get_meta("ammo_stash",{})
 	var id: int = unit.loadout[1-unit.active_slot]
 	var amount: Vector2i = stash.get(id,Vector2i(Gear.ITEMS[id][1],4))
-	return PackedInt32Array([unit.loadout[0],unit.loadout[1],unit.active_slot,amount.x,amount.y])
+	return PackedInt32Array([unit.loadout[0],unit.loadout[1],unit.active_slot,amount.x,amount.y,participant_number(unit.participant_id)])
 
 func choose_weapon(id: int) -> void:
 	configure_slot(player.active_slot,id)
