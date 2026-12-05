@@ -1,6 +1,8 @@
 // Sector 07 / Building 12 — apartment block. All distances in metres, Y up.
 // Declarative geometry and prop placement; independent from the rendering engine.
-export const H=3.35, W=24, D=15.8;
+import {H,stairSpawns,eastSlabs,buildStairGeometry} from './stairs.mjs?v=2';
+export {H};
+export const W=24, D=15.8;
 export const modelNames={132:'vinyl_sofa',133:'armchair',134:'coffee_table',135:'crt_television',136:'radio_receiver',137:'refrigerator',138:'cooking_range',139:'kitchen_sink',140:'dining_table',141:'dining_chair',142:'single_bed',143:'wardrobe',144:'nightstand',145:'floor_lamp',146:'bookcase',147:'washing_machine',148:'wall_intercom',149:'bathroom_vanity',150:'toilet'};
 export const assetBounds={132:[2.22,.907],133:[.94,.925],134:[1.18,.62],135:[.85,.666],136:[.64,.352],137:[.67,.818],138:[.65,.787],139:[1.16,.728],140:[1.38,.84],141:[.49,.509],142:[1.08,2.095],143:[1.13,.738],144:[.55,.553],145:[.36,.702],146:[.95,.354],147:[.61,.728],148:[.25,.264],149:[.71,.598],150:[.47,.782]};
 export function buildLayout(){
@@ -99,8 +101,7 @@ export function buildLayout(){
  function stain(x,z,r=.4){L.stains.push({x,z,r,y:.006,color:rand()<.5?'black':'rust',rot:rand()*Math.PI});}
  // Exterior and continuous main corridor.
  floor('tile',.3,0,15.4,2.75);floor('concrete',-9.7,-5.9,4.6,4.0);floor('concrete',-9.7,5.9,4.6,4.0);
- if(f===0)floor('concrete',10,0,4,15.8);
- else {floor('concrete',10,-4.575,4,6.65);floor('concrete',10,5.25,4,5.3);floor('concrete',8.35,.675,.70,3.85);floor('concrete',11.65,.675,.70,3.85);}
+ for(const r of eastSlabs(f===1))floor('concrete',(r.x0+r.x1)/2,(r.z0+r.z1)/2,r.x1-r.x0,r.z1-r.z0);
  // Exterior shell: windows to both sides; external doors open only into lobby.
  wall('x',-7.9,-12,12,[win(-9.7,2),win(-5.9,2.1,f===0),win(-1.35,1.8),win(2,2.3),win(6.4,2),win(10,1.4)],'plaster',true);
  wall('x',7.9,-12,12,[win(-9.7,2),win(-5.8,2.15),win(-1.25,1.85,f===1),win(2.1,2.3),win(6.4,2),win(10,1.4)],'plaster',true);
@@ -112,7 +113,7 @@ export function buildLayout(){
  wall('x',-3.9,-12,-7.4,[door(-9.8,1.07,-1)],'plaster');
  wall('x',3.9,-12,-7.4,[door(-9.8,1.07,1)],'plaster');
  floor('tile',-9.7,0,4.6,7.8);
- place(f===0?'Lobby / reception':'Upper landing',-10.35,.1,-Math.PI/2);
+ place(f===0?'Lobby / reception':'Upper residents’ lobby',-10.35,.1,-Math.PI/2);
  place(f===0?'Electrical service':'Laundry',-9.7,-5.2,Math.PI);
  place(f===0?'Maintenance store':'Residents’ lounge',-9.6,5.15,0);
  tube(-10.1,0,2.8,'amber',15);
@@ -199,12 +200,20 @@ export function buildLayout(){
  // East stairwell, refuge and utility corner. Real stair geometry plus walkable stair path.
  wall('x',-3.4,8.0,12,[door(9.55,1.25,-1)],'concrete');
  wall('x',3.4,8.0,12,[door(9.55,1.25,1)],'concrete');
- place('Stair hall',f===0?8.6:8.32,0,Math.PI/2);
+ place('Stair hall',stairSpawns.hall.x,stairSpawns.hall.z,stairSpawns.hall.yaw);
+ const stairPoint=f===0?stairSpawns.bottom:stairSpawns.top;
+ place(f===0?'Stair foot / up':'Stair top / down',stairPoint.x,stairPoint.z,stairPoint.yaw);
  place('Utility alcove',9.55,-5.2,Math.PI);
  place('Refuge bay',9.5,5.25,0);
- tube(9.8,0,2.8,'red',12,Math.PI/2);
+ tube(8.65,0,2.80,'red',12,Math.PI/2);
+ // The lamp is over the corridor, not suspended across the walking flight.
+ b('frame',11.77,2.40,-1.4,.12,.28,.45);
+ b(f===0?'amber':'cyan',11.69,2.40,-1.4,.035,.16,.34);
+ L.lights.push({x:11.50,y:2.40,z:-1.4,color:f===0?'amber':'cyan',intensity:9,range:5.1});
  tube(9.8,-5.8,2.78,'cyan',11,Math.PI/2);tube(9.8,5.8,2.78,'amber',12,Math.PI/2);
- sign('STAIRS / '+(f+1),8.07,2.48,0,-Math.PI/2,1.25,.25,'amber');
+ b('concrete',8.04,2.95,0,.24,.26,2.75);
+ sign('STAIRS / '+(f+1),7.91,2.95,0,-Math.PI/2,1.30,.21,'amber');
+ sign(f===0?'UP / 02':'DOWN / 01',10.55,2.45,3.30,Math.PI,1.30,.24,'amber');
  prop(147,11.43,-6.8,-Math.PI/2);prop(139,11.43,-5.68,-Math.PI/2);
  prop(133,11.0,6.65,Math.PI);prop(144,11.15,5.35,-Math.PI/2);
  // Service lift (closed, decorative) and emergency pipework.
@@ -236,32 +245,12 @@ export function buildLayout(){
  // Damaged surfaces: dark damp patches on floor, small fallen cable, boarded windows.
  wire('rubber',[[-6.1,.035,1.04],[-5.8,.041,.85],[-5.45,.034,1.08],[-5.0,.033,1.13]],.02);
  for(let i=0;i<8;i++)stain(-11.6+rand()*4, -3.6+rand()*7,.18+rand()*.5);
- // A proper slab below all ceilings except stair void. In split view the slab is hidden.
- roof(-2,0,20,15.8);roof(10,-5.65,4,4.5);roof(10,5.65,4,4.5);
- // Each floor is independently inspectable; first floor includes flight and upper landing.
- if(f===0){
-   // Stair rises in two parallel flights, turnaround at north end.
-   const stepH=H/20,stepD=.245;
-   for(let i=0;i<10;i++){
-     b('concrete',9.05,(i+1)*stepH/2,2.60-(i+.5)*stepD,1.34,(i+1)*stepH,stepD+.006);
-     b('hazard',9.05,(i+1)*stepH+.006,2.60-i*stepD-.024,1.34,.013,.043);
-     b('concrete',10.60,(10+i+1)*stepH/2,.15+(i+.5)*stepD,1.34,(10+i+1)*stepH,stepD+.006);
-     b('hazard',10.60,(10+i+1)*stepH+.007,.15+i*stepD+.024,1.34,.012,.043);
-   }
-   b('concrete',9.83,1.61,-.53,2.92,.13,1.36);
-   b('concrete',10.60,H-.08,2.98,1.34,.16,.78);
-   for(const x of [8.31,9.80,11.34]){
-     const upper=x>9.7;
-     const y0=upper?H/2:0,y1=upper?H:H/2;
-     const z0=upper?.15:2.6,z1=upper?2.6:.15;
-     pipe('steel',[x,y0+.95,z0],[x,y1+.95,z1],.035);
-     for(let i=0;i<=4;i++){let t=i/4,y=y0+(y1-y0)*t,z=z0+(z1-z0)*t;pipe('steel',[x,y,z],[x,y+.95,z],.022);}
-   }
-   pipe('steel',[8.31,2.62,-1.18],[11.34,2.62,-1.18],.035);
- }else{
-   pipe('steel',[8.70,.95,-1.25],[8.70,.95,2.6],.033);
-   for(let z=-1.25;z<=2.6;z+=.75)pipe('steel',[8.70,0,z],[8.70,.95,z],.026);
- }
+ // Inter-story ceiling follows the same cutout as the 2F slab.
+ // The top story is fully covered in walk mode.
+ roof(-2,0,20,15.8);
+ for(const r of eastSlabs(f===0))roof((r.x0+r.x1)/2,(r.z0+r.z1)/2,r.x1-r.x0,r.z1-r.z0);
+ if(f===0)L.stair=buildStairGeometry();
+
  }
  return levels;
 }

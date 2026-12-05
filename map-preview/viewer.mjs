@@ -2,7 +2,8 @@ import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { H,W,D,buildLayout,modelNames,assetBounds } from './layout.mjs';
+import { H,W,D,buildLayout,modelNames,assetBounds } from './layout.mjs?v=2';
+import {STAIR,stairTreads,spawnState,moveWalk} from './stairs.mjs?v=2';
 
 const $=id=>document.getElementById(id), canvas=$('world'), status=$('status'), map=$('minimap'), mc=map.getContext('2d');
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(61,innerWidth/innerHeight,.055,140);
@@ -66,7 +67,7 @@ const decalMaterials={};for(const k of ['cyan','amber','red','warm','black','rus
  const is=k in glowColor, color=is?glowColor[k]:k==='rust'?'#69472d':'#131715';
  decalMaterials[k]=new T.MeshBasicMaterial({map:planeMap(color,is),transparent:true,depthWrite:false,side:T.DoubleSide,blending:is?T.AdditiveBlending:T.NormalBlending,opacity:is?.48:1,polygonOffset:true,polygonOffsetFactor:-1});
 }
-const layout=buildLayout(), floorGroups=[], ceilingGroups=[], gltf=new GLTFLoader(), templates=new Map(), white=new T.Color(0xffffff);
+const layout=buildLayout(), floorGroups=[], ceilingGroups=[], stairGroup=new T.Group(), stairGuards=[], gltf=new GLTFLoader(), templates=new Map(), white=new T.Color(0xffffff);
 const boxGeometry=new T.BoxGeometry(1,1,1), cylinderGeometry=new T.CylinderGeometry(1,1,1,8,1);
 const v3=(x,y,z)=>new T.Vector3(x,y,z), Y=v3(0,1,0), temp=new T.Object3D(), tempM=new T.Matrix4();
 function boxMeshData(b){
@@ -152,21 +153,20 @@ function modelBatches(group,L){
  }
 }
 let current=0,mode='plan',inspection=false,yaw=0,pitch=0,walkPos=v3(-10.35,1.64,.1),keys=new Set(),joystick={x:0,y:0},look=null,ready=false;
-const EYE=1.64,player=.16;
-function available(x,z,f=current){
- if(x<-11.71||x>11.71||z<-7.61||z>7.61)return false;
- if(f===1&&x>8.7-player&&x<11.3+player&&z>-1.25-player&&z<2.6+player)return false;
- return !layout[f].walls.some(w=>Math.abs(x-w.x)<w.w/2+player&&Math.abs(z-w.z)<w.d/2+player);
-}
+const EYE=1.64;
+let walkState=spawnState(layout,-10.35,.1,0);
 function safePoint(x,z,f){
- if(available(x,z,f))return [x,z];
+ let p=spawnState(layout,x,z,f);if(p)return p;
  for(let r=.12;r<1.2;r+=.12)for(let a=0;a<Math.PI*2;a+=Math.PI/8){
-   let nx=x+Math.cos(a)*r,nz=z+Math.sin(a)*r;
-   if(available(nx,nz,f))return [nx,nz];
+   p=spawnState(layout,x+Math.cos(a)*r,z+Math.sin(a)*r,f);
+   if(p)return p;
  }
- return [-10.35,.1];
+ return spawnState(layout,-10.35,.1,f);
 }
-function setPosition(p){const [x,z]=safePoint(p.x,p.z,current);walkPos.set(x,current*H+EYE,z);yaw=p.yaw||0;pitch=0;}
+function setPosition(p){
+ walkState=safePoint(p.x,p.z,current);
+ walkPos.set(walkState.x,walkState.y+EYE,walkState.z);yaw=p.yaw||0;pitch=0;
+}
 function updateCamera(){camera.position.copy(walkPos);camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0,'YXZ');}
 function planCamera(){
  const y=current*H;orbit.target.set(0,y+.15,0);
@@ -182,13 +182,23 @@ function updateLighting(){
  }
  document.body.classList.toggle('inspect',inspection);
 }
+function updateVisibleFloors(){
+ // The staircase is separate from each floor so it remains visible beneath
+ // the second-floor cutaway. Nearby stories render during traversal.
+ const stair=mode==='walk'&&walkState.x>7.55&&Math.abs(walkState.z)<3.8;
+ floorGroups.forEach((g,i)=>g.visible=i===current||stair);
+ ceilingGroups.forEach((g,i)=>g.visible=mode==='walk'&&(i===current||stair));
+ stairGroup.visible=true;stairGuards.forEach((g,i)=>g.visible=i===current||stair);
+}
+function syncFloorButtons(){
+ [...document.querySelectorAll('[data-floor]')].forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.floor)===current));
+}
 function syncView(){
  document.body.classList.toggle('walk',mode==='walk');orbit.enabled=mode==='plan';
  $('mode').textContent=mode==='plan'?'Walk':'Plan';$('mode').setAttribute('aria-pressed',mode==='walk');
  $('hint').textContent=mode==='plan'?'Drag to orbit · pinch to zoom':'Move: joystick / WASD · drag to look';
  $('hint').style.opacity='1';
- floorGroups.forEach((g,i)=>g.visible=i===current);ceilingGroups.forEach((g,i)=>g.visible=mode==='walk'&&i===current);
- [...document.querySelectorAll('[data-floor]')].forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.floor)===current));
+ updateVisibleFloors();syncFloorButtons();
  if(mode==='plan')planCamera();else updateCamera();updateLighting();drawMap();updateLocation();
 }
 function setFloor(f){current=f;setPosition(layout[f].rooms[0]);syncView();renderRooms();}
@@ -207,26 +217,35 @@ function drawMap(){
  mc.fillStyle='#384841';mc.fillRect(sx(-12),sz(-7.9),224,154);
  const l=layout[current];
  for(const w of l.walls){mc.fillStyle=w.w<.3||w.d<.3?'#c4b69b':'#667a69';mc.fillRect(sx(w.x-w.w/2),sz(w.z-w.d/2),w.w/24*224,w.d/15.8*154);}
- if(current===1){mc.fillStyle='#141c20';mc.fillRect(sx(8.7),sz(-1.25),2.6/24*224,3.85/15.8*154);}
+ const S=STAIR;
+ mc.fillStyle='#192526';mc.fillRect(sx(S.west),sz(S.north),(S.shaftEast-S.west)/24*224,(S.south-S.north)/15.8*154);
+ mc.fillStyle='#56655b';mc.fillRect(sx(S.west),sz(S.north),(S.east-S.west)/24*224,(S.turn-S.north)/15.8*154);
+ for(const t of stairTreads()){
+   mc.fillStyle=t.region==='lower'?'#86917a':'#b1b39b';
+   mc.fillRect(sx(t.x0),sz(t.z0),(t.x1-t.x0)/24*224,(t.z1-t.z0)/15.8*154-.6);
+ }
  for(const [i,p]of l.rooms.entries())if(p.name.includes('/ Living')){mc.fillStyle='#e5d4ac';mc.font='9px monospace';mc.fillText(p.name.split('/')[0].trim(),sx(p.x)-7,sz(p.z)+1)}
  if(mode==='walk'){let x=sx(walkPos.x),z=sz(walkPos.z);mc.fillStyle='#ffcd7a';mc.beginPath();mc.arc(x,z,3.5,0,Math.PI*2);mc.fill();mc.strokeStyle='#ffcd7a';mc.lineWidth=2;mc.beginPath();mc.moveTo(x,z);mc.lineTo(x-Math.sin(yaw)*10,z-Math.cos(yaw)*10);mc.stroke();}
 }
 function updateLocation(){
  if(mode==='plan'){$('location').textContent='LEVEL 0'+(current+1)+' / CUTAWAY';return;}
+ if(walkState.region!=='hall'){$('location').textContent='STAIRWELL · '+walkState.y.toFixed(2)+' m';return;}
  let best=null,d=Infinity;for(const p of layout[current].rooms){let dist=Math.hypot(p.x-walkPos.x,p.z-walkPos.z);if(dist<d){best=p;d=dist;}}
  $('location').textContent='0'+(current+1)+'F · '+(d<2.6?best.name:'Central corridor');
 }
 function nearestLights(){
  if(mode==='plan'){for(const l of lights)l.intensity=0;return;}
- const sorted=layout[current].lights.map(p=>{
-   const d=(p.x-walkPos.x)**2+(p.z-walkPos.z)**2;let blocked=false;
-   const walls=layout[current].walls.filter(w=>(w.w>.16&&w.w<.27&&w.d>1)||(w.d>.16&&w.d<.27&&w.w>1));
+ const nearby=walkState.x>7.55&&Math.abs(walkState.z)<3.8;
+ const candidates=(nearby?layout:[layout[current]]).flatMap(L=>L.lights.map(p=>({...p,level:L.floor})));
+ const sorted=candidates.map(p=>{
+   const d=(p.x-walkPos.x)**2+(p.z-walkPos.z)**2+(.65*(p.y+p.level*H-walkPos.y))**2;let blocked=false;
+   const walls=layout[p.level].walls.filter(w=>(w.w>.16&&w.w<.27&&w.d>1)||(w.d>.16&&w.d<.27&&w.w>1));
    for(let t=.12;t<.96&&!blocked;t+=.09){const x=T.MathUtils.lerp(walkPos.x,p.x,t),z=T.MathUtils.lerp(walkPos.z,p.z,t);blocked=walls.some(w=>Math.abs(x-w.x)<w.w/2&&Math.abs(z-w.z)<w.d/2);}
    return {p,d:d+(blocked?100:0),blocked};
  }).sort((a,b)=>a.d-b.d);
  lights.forEach((light,i)=>{
    const p=sorted[i]?.p;if(!p){light.intensity=0;return;}
-   light.position.set(p.x,p.y+current*H,p.z);light.color.set(glow[p.color]);light.intensity=p.intensity*(inspection?.35:1.42)*(sorted[i].blocked?.20:1);light.distance=p.range;
+   light.position.set(p.x,p.y+p.level*H,p.z);light.color.set(glow[p.color]);light.intensity=p.intensity*(inspection?.35:1.42)*(sorted[i].blocked?.20:1);light.distance=p.range;
  });
 }
 function move(dt){
@@ -234,26 +253,12 @@ function move(dt){
  const sx=(keys.has('KeyD')||keys.has('ArrowRight')?1:0)-(keys.has('KeyA')||keys.has('ArrowLeft')?1:0)+joystick.x;
  const norm=Math.max(1,Math.hypot(fw,sx)),k=dt*2.65/norm;
  const dx=(-Math.sin(yaw)*fw+Math.cos(yaw)*sx)*k,dz=(-Math.cos(yaw)*fw-Math.sin(yaw)*sx)*k;
- const x=walkPos.x,z=walkPos.z;
- if(current===1&&x>9.99&&x<11.20&&z>=2.58&&z<3.1&&dz<0&&z+dz<2.77){
-   current=0;walkPos.set(x,H+EYE,2.57);syncView();renderRooms();
- }else{if(available(x+dx,z))walkPos.x+=dx;if(available(walkPos.x,z+dz))walkPos.z+=dz;}
- // Traverse the half-height U-shaped stairs from 1F; floor buttons provide
- // instant access to either floor (including the upper landing).
- if(current===0){
-   const x=walkPos.x,z=walkPos.z;
-   let h=0;
-   if(x>8.38&&x<9.72&&z>=.15&&z<2.6)h=H/2*(2.6-z)/2.45;
-   else if(x>8.38&&x<11.27&&z>=-1.21&&z<.15)h=H/2;
-   else if(x>9.93&&x<11.27&&z>=.15&&z<2.60)h=H/2+H/2*(z-.15)/2.45;
-   // Approach from the bottom. Prevent jumping from ground straight onto high flight.
-   const old=walkPos.y-EYE;
-   if(Math.abs(h-old)>.38&&h>old){walkPos.x-=dx;walkPos.z-=dz;h=old;}
-   if(old>H-.32&&x>9.93&&x<11.27&&z>=2.56){current=1;walkPos.set(x,H+EYE,2.96);syncView();renderRooms();}
-   else walkPos.y=T.MathUtils.lerp(walkPos.y,EYE+h,Math.min(1,dt*13));
- }else walkPos.y=H+EYE;
- const stair=walkPos.x>7.75&&Math.abs(walkPos.z)<3.7;
- floorGroups.forEach((g,i)=>g.visible=i===current||stair);ceilingGroups.forEach((g,i)=>g.visible=i===current||stair);
+ walkState=moveWalk(layout,walkState,dx,dz);
+ walkPos.x=walkState.x;walkPos.z=walkState.z;
+ // Camera smoothing never feeds back into physical collision or stair height.
+ walkPos.y=T.MathUtils.lerp(walkPos.y,walkState.y+EYE,Math.min(1,dt*16));
+ if(walkState.floor!==current){current=walkState.floor;syncFloorButtons();renderRooms();}
+ updateVisibleFloors();
  updateCamera();
 }
 $('mode').onclick=()=>{mode=mode==='plan'?'walk':'plan';syncView()};
@@ -281,6 +286,10 @@ async function init(){
    status.textContent='Loading furniture '+(++count)+' / '+ids.length;
  }));
  status.textContent='Building rooms…';
+ stairGroup.name='Staircase / common geometry';batches(stairGroup,layout[0].stair.boxes,layout[0].stair.pipes);scene.add(stairGroup);
+ for(const guard of layout[0].stair.guards){
+   const g=new T.Group();batches(g,[],guard);scene.add(g);stairGuards.push(g);
+ }
  for(const L of layout){
    const group=new T.Group();group.position.y=L.floor*H;group.name='Floor '+(L.floor+1);
    batches(group,L.boxes,L.pipes,L.cables);decals(group,L);modelBatches(group,L);
