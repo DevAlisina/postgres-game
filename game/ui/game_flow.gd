@@ -6,6 +6,8 @@ const DEFAULT_PORT := 24567
 const MAPS := [{"id":"sector07", "name":"Sector 07", "scene":"res://game/sector07/district.tscn"}, {"id":"block12", "name":"Block 12 / Apartments", "scene":"res://game/block12/block12.tscn"}]
 static var pending: Dictionary = {}
 static var message := ""
+static var result_data: Dictionary = {}
+const RESULTS := "res://game/ui/match_results.tscn"
 const PROFILE_PATH := "user://player_profile.cfg"
 const MAX_NAME_LENGTH := 24
 
@@ -70,6 +72,13 @@ static func launch(tree: SceneTree, mode: String, map_id: String, address := "",
 			tree.root.add_child(loader)
 			return OK
 	return ERR_DOES_NOT_EXIST
+
+static func show_results(tree: SceneTree, scores: Array, rows: Array, local_id: int) -> Error:
+	result_data = {"scores":scores,"rows":rows,"local_id":local_id}
+	tree.paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Input.emulate_mouse_from_touch = true
+	return tree.change_scene_to_file(RESULTS)
 
 static func return_to_menu(tree: SceneTree, reason := "") -> Error:
 	pending.clear()

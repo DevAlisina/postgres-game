@@ -28,6 +28,9 @@ var backface_enabled := true
 var dynamic_light_budget := 4
 var legacy_lighting := false
 var light_refresh := 0.0
+var ending := false
+var ending_time := 0.0
+var fade_panel: ColorRect
 
 func prepare_map() -> void:
 	pass
@@ -122,6 +125,28 @@ func update_dynamic_lights(center: Vector3) -> void:
 	player.avatar.update_lighting($NightAtmosphere.environment, $SoftMoonlight, lights.slice(0, mini(2, mini(lights.size(), dynamic_light_budget))))
 
 func _process(delta: float) -> void:
+	if arena.round_phase == "results" and get_tree().current_scene == self:
+		if not ending:
+			ending = true
+			player.reset_controls()
+			player.set_throw_aim(false)
+			player.mouse_captured = false
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			get_node("PauseMenu").hide()
+			get_node("DebugMenu").hide()
+			var fade_layer := CanvasLayer.new()
+			fade_layer.layer = 100
+			add_child(fade_layer)
+			fade_panel = ColorRect.new()
+			fade_panel.color = Color(0,0,0,0)
+			fade_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			fade_layer.add_child(fade_panel)
+		ending_time += delta
+		fade_panel.color.a = clampf((ending_time-2.0)/0.8,0,1)
+		if ending_time >= 2.8:
+			set_process(false)
+			Flow.show_results.call_deferred(get_tree(),arena.scores.duplicate(),arena.standings.duplicate(true),arena.result_local_id if arena.result_local_id > 0 else arena.local_participant_id())
+		return
 	light_refresh += delta
 	if light_refresh >= 0.25:
 		light_refresh = 0.0

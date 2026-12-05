@@ -171,10 +171,7 @@ func update_dynamic_lights(center: Vector3) -> void:
 	player.avatar.update_lighting($NightAtmosphere.environment, $SoftMoonlight, lights.slice(0, count))
 
 func _process(delta: float) -> void:
-	light_refresh += delta
-	if light_refresh >= 0.25:
-		light_refresh = 0.0
-		update_dynamic_lights(player.global_position)
+	super._process(delta)
 
 
 func make_baked_material(original: StandardMaterial3D) -> ShaderMaterial:

@@ -128,6 +128,7 @@ func _ready() -> void:
 	add_child(footstep)
 
 func _physics_process(delta: float) -> void:
+	if is_instance_valid(arena) and arena.round_phase == "results": return
 	blind = maxf(0,blind-delta)
 	if health <= 0: blind = 0
 	var impairment := flash_strength()
@@ -309,9 +310,7 @@ func weapon_slot(index: int = -1) -> Rect2:
 
 func press_weapon_slot(index: int) -> void:
 	set_throw_aim(false)
-	if index == active_slot:
-		request_reload()
-	elif is_instance_valid(arena):
+	if index != active_slot and is_instance_valid(arena):
 		reset_controls()
 		arena.activate_slot(index)
 
@@ -394,6 +393,10 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		var key: int = event.physical_keycode if event is InputEventKey and event.pressed and not event.echo else 0
+		if not catalog_open and control_rect("reload").has_point(point):
+			request_reload()
+			get_viewport().set_input_as_handled()
+			return
 		if catalog_open:
 			if key == KEY_Q or catalog_box(0, 0).has_point(point):
 				toggle_catalog()
@@ -521,8 +524,9 @@ func look(relative: Vector2) -> void:
 	view_pitch = clampf(view_pitch - relative.y * SENSITIVITY, -1.45, 1.45)
 
 func request_reload() -> void:
-	avatar.start_reload()
+	if health <= 0 or (is_instance_valid(arena) and arena.round_phase == "results"): return
 	if is_instance_valid(arena) and arena.mode == "client": arena.client_reload()
+	else: avatar.start_reload()
 
 func take_damage(amount: int) -> void:
 	health = maxi(0, health - amount)

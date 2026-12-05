@@ -43,6 +43,7 @@ var host_addresses := ""
 var round_phase := "practice"
 var round_left := 0.0
 var round_duration := 300
+var result_local_id := 0
 var personal_stats := {}
 var standings: Array = []
 # Retain identity of participants who leave before results are calculated.
@@ -121,6 +122,7 @@ func advance_round(delta: float) -> void:
 		round_left = round_duration
 	else:
 		round_phase = "results"
+		result_local_id = local_participant_id()
 		standings.clear()
 		var ids := actors.keys()
 		ids.append(1)
@@ -134,6 +136,17 @@ func advance_round(delta: float) -> void:
 			if a[2] != b[2]: return a[2] < b[2]
 			if a[3] != b[3]: return a[3] > b[3]
 			return a[0] < b[0])
+		if mode == "host" and not multiplayer.get_peers().is_empty():
+			finish_remote.rpc(scores, standings)
+
+@rpc("authority", "call_remote", "reliable")
+func finish_remote(tally: Array, rows: Array) -> void:
+	if mode != "client": return
+	result_local_id = local_participant_id()
+	scores = tally
+	standings = rows
+	round_left = 0
+	round_phase = "results"
 
 func combat_active() -> bool:
 	return round_phase == "practice" or round_phase == "live"
@@ -266,6 +279,7 @@ func disconnect_session() -> void:
 		remove_actor(id)
 	mode = "offline"
 	round_phase = "practice"
+	result_local_id = 0
 	round_left = 0
 	standings.clear()
 	participant_profiles.clear()
@@ -298,6 +312,9 @@ func disconnect_session() -> void:
 	set_counts(counts[0], counts[1])
 
 func _failed() -> void:
+	if round_phase == "results":
+		shutdown_network()
+		return
 	disconnect_session()
 	status = "Connection closed / failed"
 
@@ -337,6 +354,7 @@ func arena_ready(client_map: String, nickname := "", team_choice := -1) -> void:
 	add_actor(id, team, false, spawn_position(team, 6 + humans[team]))
 	set_participant_profile(id, team, nickname)
 	accept_player.rpc_id(id, team)
+	if round_phase == "results": finish_remote.rpc_id(id,scores,standings)
 	for door_id in district.doors:
 		var door: Node = district.doors[door_id]
 		door_state.rpc_id(id, door_id, door.opened, door.target_angle, true)
@@ -455,11 +473,25 @@ func client_input(move: Vector2, running: bool, pressed: bool, jumped: bool) -> 
 		receive_input.rpc_id(1, move, player.rotation.y, player.view_pitch, running, pressed, jump_serial, reload_serial, player.equipment.inspecting)
 
 func client_reload() -> void:
-	reload_serial += 1
+	if mode == "client" and client_ready: reload_remote.rpc_id(1)
+
+@rpc("any_peer","reliable")
+func reload_remote() -> void:
+	var unit = actors.get(multiplayer.get_remote_sender_id())
+	if mode == "host" and round_phase != "results" and is_instance_valid(unit) and not unit.bot and unit.health > 0:
+		if unit.reload_left <= 0 and unit.mags > 0 and unit.rounds < unit.avatar.CAPACITY and not unit.inspect_pose:
+			start_unit_reload(unit)
 
 func _physics_process(delta: float) -> void:
 	if mode == "offline" and get_tree().paused: return
 	if mode != "client": advance_round(delta)
+	if round_phase == "results":
+		if mode == "host":
+			elapsed += delta
+			if elapsed >= TICK:
+				elapsed = fmod(elapsed,TICK)
+				broadcast()
+		return
 	step_effects(delta)
 	player.smoke_cover = 0
 	for cloud in clouds:
@@ -653,6 +685,7 @@ func remote_step(unit: Node, delta: float) -> void:
 			if hit.collider is StaticBody3D:
 				emit_audio(1 if hit.collider.get_meta("surface_sound","") == "metal" else 2,unit.participant_id,hit.position,0)
 		extra_pellets(unit,origin,direction,unit.team)
+		if unit.rounds == 0 and unit.mags > 0: start_unit_reload(unit)
 
 func start_unit_reload(unit: Node) -> void:
 	unit.reload_duration = float(Gear.ITEMS[unit.avatar.weapon][4]) + (0.6 if unit.rounds == 0 else 0.0)
@@ -730,9 +763,11 @@ func broadcast() -> void:
 func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array, angles: PackedFloat32Array = PackedFloat32Array(), round_state: Array = []) -> void:
 	if mode != "client" or not client_ready or serial <= last_snapshot: return
 	last_snapshot = serial
+	if round_phase == "results": return
 	if round_state.size() == 3:
 		if round_phase != round_state[0] and round_state[0] == "warmup": local_spawn = player.position
 		round_phase = round_state[0]
+		if round_phase == "results": result_local_id = local_participant_id()
 		round_left = round_state[1]
 		standings = round_state[2]
 	scores = tally
@@ -747,6 +782,9 @@ func snapshot(serial: int, states: Array, tally: Array, bot_counts: Array, angle
 		if id == multiplayer.get_unique_id():
 			if state.size() >= 20:
 				if player.avatar.weapon != state[19]:
+					player.avatar.preview_time = -1
+					player.avatar.ready_hold = 0
+					player.reload_sound_phase = 0
 					player.avatar.reset_equipment_motion()
 				player.avatar.weapon = state[19]
 				player.equipment.select(state[19])
@@ -870,7 +908,10 @@ func equip(unit: Node, id: int) -> bool:
 	var now := Time.get_ticks_msec()
 	if now < int(switch_after.get(unit,0)): return false
 	var ammo = unit.avatar if unit == player else unit
-	if ammo.reload_left > 0: return false
+	# Cancel without consuming reserve ammo or restoring the magazine.
+	ammo.reload_left = 0
+	ammo.reload_duration = 0
+	unit.reload_sound_phase = 0
 	switch_after[unit] = now+250
 	var stash: Dictionary = unit.get_meta("ammo_stash",{})
 	stash[unit.avatar.weapon] = Vector2i(ammo.rounds,ammo.mags)
@@ -882,6 +923,8 @@ func equip(unit: Node, id: int) -> bool:
 	ammo.mags = saved.y
 	if unit == player:
 		player.reset_controls()
+		player.avatar.preview_time = -1
+		player.avatar.ready_hold = 0
 		player.avatar.reset_equipment_motion()
 	else:
 		unit.action = false

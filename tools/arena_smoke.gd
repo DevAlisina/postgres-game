@@ -24,6 +24,16 @@ func verify() -> void:
 	ally.health = 100
 	ally.animate(.1)
 	assert(ally.marker.visible and ally.marker_background.visible and ally.marker.text=="2")
+	ally.rounds = 1
+	ally.action_left = 0
+	ally.action = true
+	arena.remote_step(ally,0.016)
+	assert(ally.rounds == 0 and ally.reload_left > 0)
+	var remote_reserve: int = ally.mags
+	assert(arena.switch_slot(ally,1))
+	arena.switch_after.clear()
+	assert(arena.switch_slot(ally,0))
+	assert(ally.rounds == 0 and ally.reload_left == 0 and ally.mags == remote_reserve)
 	arena.remove_actor(420)
 	var next: Node = arena.add_actor(208,arena.local_team,false,arena.spawn_position(arena.local_team,7))
 	assert(next.marker.text=="4" and arena.participant_number(110)==3)
@@ -110,7 +120,21 @@ func verify() -> void:
 	player.press_weapon_slot(0)
 	assert(player.active_slot == 0 and player.avatar.rounds == 0 and player.avatar.reload_left == 0)
 	player.press_weapon_slot(0)
+	assert(player.avatar.reload_left == 0)
+	var reload_touch := InputEventScreenTouch.new()
+	reload_touch.pressed = true
+	reload_touch.position = player.control_rect("reload").get_center()
+	player._input(reload_touch)
 	assert(player.avatar.reload_left > 0)
+	var reserve: int = player.avatar.mags
+	arena.switch_after.clear()
+	assert(arena.switch_slot(player,1))
+	arena.switch_after.clear()
+	assert(arena.switch_slot(player,0))
+	assert(player.avatar.reload_left == 0 and player.avatar.rounds == 0 and player.avatar.mags == reserve)
+	player.avatar.rounds = 1
+	player.avatar.trigger_shot()
+	assert(player.avatar.rounds == 0 and player.avatar.reload_left > 0)
 	player.avatar.reload_left = 0
 	player.avatar.rounds = player.avatar.CAPACITY
 	assert(player.weapon_slot(0).end.x == player.weapon_slot(1).position.x)
@@ -150,5 +174,5 @@ func verify() -> void:
 	assert(scene.player.health > 0)
 	await process_frame
 	assert(not hud.death_tint.visible)
-	print("PASS: stable numbered badges, human-only roster, team counts, pathfinding, movement, controls, two slots and manual reload, damage pulse, local death tint, respawn")
+	print("PASS: stable numbered badges, human-only roster, team counts, pathfinding, movement, controls, two slots, reload cancellation and automatic reload, damage pulse, local death tint, respawn")
 	quit()

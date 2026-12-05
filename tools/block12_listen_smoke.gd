@@ -49,8 +49,12 @@ func verify() -> void:
 		print("PASS: Block 12 authoritative door and two NPCs")
 		arena.advance_round(arena.round_left)
 		assert(arena.round_phase == "results")
-		# Allow client to observe final pose before shutdown.
-		for i in range(90): await physics_frame
+		await scene_changed
+		assert(current_scene.scene_file_path == Flow.RESULTS)
+		assert(not is_instance_valid(scene))
+		current_scene.continue_button.pressed.emit()
+		await scene_changed
+		assert(current_scene.scene_file_path == Flow.MENU)
 	else:
 		assert(Flow.save_player_name("Block Guest") == OK)
 		assert(change_scene_to_file(Flow.MENU)==OK)
@@ -112,5 +116,11 @@ func verify() -> void:
 		var guest_rows: Array = arena.standings.filter(func(row): return row[0] == arena.multiplayer.get_unique_id())
 		assert(host_rows.size() == 1 and host_rows[0][4] == "Block Host" and host_rows[0][5] == 1 and host_rows[0][6]=="1")
 		assert(guest_rows.size() == 1 and guest_rows[0][4] == "Block Guest" and guest_rows[0][5] == 1 and guest_rows[0][6]=="2")
-		print("PASS: discovery, manual map redirect, door pose and NPC snapshots; numbered team results, filtered human roster and synchronized HP")
+		await scene_changed
+		assert(current_scene.scene_file_path == Flow.RESULTS)
+		assert(not is_instance_valid(scene))
+		current_scene.continue_button.pressed.emit()
+		await scene_changed
+		assert(current_scene.scene_file_path == Flow.MENU)
+		print("PASS: discovery, manual map redirect, door pose and NPC snapshots; synchronized HP, numbered results, world unload and Continue")
 	quit()

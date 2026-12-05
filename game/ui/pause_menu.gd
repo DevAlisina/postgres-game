@@ -113,7 +113,7 @@ func settings_closed() -> void:
 		debug.overlay.set_active(false)
 
 func navigate_back() -> void:
-	if exiting or debug.benchmark.active: return
+	if exiting or debug.benchmark.active or district.arena.round_phase == "results": return
 	if connecting:
 		exit_to_title()
 	elif debug.opened:

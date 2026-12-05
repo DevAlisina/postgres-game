@@ -71,6 +71,15 @@ func _draw() -> void:
 		for point in limb: line.append(jump+point)
 		draw_polyline(line,Color.WHITE,3,true)
 	end_control()
+	var reload_box := begin_control("reload", screen)
+	var reload_center := reload_box.get_center()
+	draw_action_circle(reload_center,reload_box.size.x*.5)
+	for i in range(3):
+		var c := reload_center+Vector2((i-1)*9,0)
+		var ink := Color("#a6eee5") if a.reload_left > 0 else Color.WHITE
+		draw_colored_polygon(PackedVector2Array([c+Vector2(-3,9),c+Vector2(-3,-5),c+Vector2(0,-11),c+Vector2(3,-5),c+Vector2(3,9)]),ink)
+		draw_line(c+Vector2(-3,5),c+Vector2(3,5),Color("#263747"),1.5,true)
+	end_control()
 	var fire_box := begin_control("fire", screen)
 	var fire_center := fire_box.get_center()
 	var fire_color := Color("#a6eee5") if player.avatar.preview_time >= 0.0 else Color.WHITE
@@ -265,47 +274,8 @@ func draw_round(screen: Vector2) -> void:
 	var font := ThemeDB.fallback_font
 	var seconds := ceili(a.round_left)
 	if a.round_phase == "results":
-		draw_rect(Rect2(Vector2.ZERO, screen), Color("#0c121aee"))
-		var title := "Draw"
-		if a.scores[0] != a.scores[1]: title = "Blue wins" if a.scores[0] > a.scores[1] else "Red wins"
-		var width := minf(650, screen.x - 28)
-		var left := (screen.x - width) * 0.5
-		draw_string(font, Vector2(left, 42), "%s   %d–%d" % [title,a.scores[0],a.scores[1]], HORIZONTAL_ALIGNMENT_CENTER,width,26)
-		var top := 58.0
-		var header_height := 28.0
-		var row_height := minf(28.0, (screen.y - top - header_height - 16.0) / maxi(1,a.standings.size()))
-		var cell_widths := [width * .08, width * .43, width * .15, width * .16, width * .18]
-		var headers := ["#", "Participant", "Kills", "Deaths", "Damage"]
-		draw_rect(Rect2(left,top,width,header_height),Color("#253747"))
-		var x := left
-		for col in range(headers.size()):
-			var cell: float = cell_widths[col]
-			draw_string(font, Vector2(x+5,top+19), headers[col], HORIZONTAL_ALIGNMENT_LEFT if col == 1 else HORIZONTAL_ALIGNMENT_CENTER, cell-10, 13, Color("#c1d5de"))
-			x += cell
-		for i in range(a.standings.size()):
-			var row: Array = a.standings[i]
-			var nickname: String = str(row[4]) if row.size() >= 6 else a.participant_name(row[0])
-			var team_id: int = int(row[5]) if row.size() >= 6 else a.participant_team(row[0])
-			var ink := Color("#68bcff") if team_id == 0 else (Color("#ff777c") if team_id == 1 else Color.WHITE)
-			var y := top + header_height + i * row_height
-			var font_size := maxi(7,mini(16,int(row_height)-2))
-			var baseline := y + (row_height + font.get_ascent(font_size) - font.get_descent(font_size)) * .5
-			draw_rect(Rect2(left,y,width,row_height),Color("#192a38") if i%2 == 0 else Color("#13202b"))
-			if row[0] == multiplayer.get_unique_id():
-				draw_rect(Rect2(left,y,3,row_height),ink)
-			var badge: String = str(row[6]) if row.size() >= 7 else a.participant_badge(row[0])
-			var values := [str(i+1),"[%s] %s" % [badge,nickname],str(row[1]),str(row[2]),str(row[3])]
-			x = left
-			for col in range(values.size()):
-				var cell: float = cell_widths[col]
-				draw_string(font, Vector2(x+5,baseline),values[col],HORIZONTAL_ALIGNMENT_LEFT if col == 1 else HORIZONTAL_ALIGNMENT_CENTER,cell-10,font_size,ink if col == 1 else Color.WHITE)
-				x += cell
-		var bottom: float = top + header_height + a.standings.size() * row_height
-		x = left
-		for cell in cell_widths:
-			draw_line(Vector2(x,top),Vector2(x,bottom),Color("#354958"))
-			x += cell
-		draw_rect(Rect2(left,top,width,bottom-top),Color("#354958"),false,1.0)
+		draw_rect(Rect2(screen.x*.5-155,screen.y*.5-32,310,64),Color("#0c121ae8"))
+		draw_string(font,Vector2(screen.x*.5-155,screen.y*.5+8),"MATCH ENDED",HORIZONTAL_ALIGNMENT_CENTER,310,25)
 		return
 	var caption := "%02d:%02d" % [seconds / 60, seconds % 60]
 	if a.round_phase == "warmup":
