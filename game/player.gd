@@ -38,6 +38,7 @@ const Audio = preload("res://game/audio/arena_audio.gd")
 var throwable := 0
 var health := 100
 var arena: Node
+var shot_glow := 0.0
 var damage_flash := 0.0
 var menu_open := false
 var jump_requested := false
@@ -114,6 +115,7 @@ func _physics_process(delta: float) -> void:
 		last_audio_impairment = impairment
 	death_time = death_time+delta if health <= 0 else 0.0
 	avatar.visible = death_time < 0.85
+	shot_glow = maxf(0.0, shot_glow - delta * 13.0)
 	damage_flash = maxf(0.0, damage_flash - delta * 1.65)
 	var keyboard := Vector2(
 		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
@@ -169,6 +171,7 @@ func _physics_process(delta: float) -> void:
 
 func _on_preview_pulse() -> void:
 	if health > 0 and not menu_open and not equipment.inspecting and not avatar.reaching:
+		shot_glow = 1.0
 		environment_pulse.trigger(equipment.visual_effect_position(), camera, get_rid(), avatar.spread_pixels(),avatar.weapon)
 		if is_instance_valid(arena): arena.local_pulse(environment_pulse.last_contact)
 		recoil_angles.x += deg_to_rad(0.26)

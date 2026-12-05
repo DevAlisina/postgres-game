@@ -39,7 +39,7 @@ var weapon := 0
 var CAPACITY: int:
 	get: return Gear.ITEMS[weapon][1]
 const MAX_MAGS := 4
-var rounds := 30
+var rounds: int = Gear.ITEMS[0][1]
 var mags := MAX_MAGS
 var reload_left := 0.0
 var reload_duration := 0.0

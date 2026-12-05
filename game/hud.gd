@@ -110,6 +110,9 @@ func _draw() -> void:
 	elif not player.mouse_captured:
 		hint(screen, "Click to look    /    WASD walk / Shift + W run    /    Esc settings")
 
+	if player.shot_glow > 0.0:
+		var glow := Color(1.0, 0.63, 0.27, player.shot_glow * 0.09)
+		draw_rect(Rect2(Vector2.ZERO, screen), glow)
 	if player.damage_flash > 0:
 		# One radial vignette mesh, scaled with the viewport; centre stays clear.
 		var strength: float = player.damage_flash

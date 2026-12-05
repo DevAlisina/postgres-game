@@ -42,7 +42,11 @@ static func stream(name: String) -> AudioStream:
 	return streams[name]
 
 static func shot(weapon: int) -> AudioStream:
-	return stream("shot_%02d_%d" % [clampi(weapon,0,14),randi_range(0,1)])
+	var id := clampi(weapon, 0, 14)
+	var key := "%s_%03d" % [["impactMetal","explosionCrunch","laserSmall"][id / 5], id % 5]
+	if not streams.has(key):
+		streams[key] = load("res://game/audio/arcade/" + key + ".ogg")
+	return streams[key]
 
 static func gear_phase(weapon: int, phase: int) -> AudioStream:
 	return stream("%s_%02d" % ["clip" if phase == 1 else "action",clampi(weapon,0,14)])

@@ -12,6 +12,8 @@ var mark_cursor := 0
 var next_impact := 0
 var source_flash := Flash.new()
 var surface_flash := Flash.new()
+var contact_pool: Array[Node3D] = []
+var contact_cursor := 0
 var last_contact: Dictionary = {}
 
 func _ready() -> void:
@@ -38,7 +40,11 @@ func _ready() -> void:
 		voice.top_level = true
 		impact_voices.append(voice)
 	add_child(source_flash)
-	add_child(surface_flash)
+	for i in range(4):
+		var effect := surface_flash if i == 0 else Flash.new()
+		add_child(effect)
+		effect.top_level = true
+		contact_pool.append(effect)
 	source_flash.top_level = true
 	surface_flash.top_level = true
 
@@ -61,10 +67,9 @@ func trigger(source: Vector3, view: Camera3D, excluded: RID, spread_pixels := 0.
 		target_point = obstruction.position
 	var shot_dir := source.direction_to(target_point)
 	if DisplayServer.get_name() != "headless": Audio.play_at(self,source,Audio.shot(weapon),-12,30)
-	source_flash.show_pulse(source, Color(1.0, 0.73, 0.22), 0.13, 0.045,
+	source_flash.show_pulse(source, [Color("#ffc373"),Color("#ffad58"),Color("#ffe2a0")][clampi(weapon,0,14) / 5], 0.115 + 0.009 * (weapon % 5), 0.045,
 		Flash.Mode.MUZZLE, shot_dir)
 
-	surface_flash.clear()
 	if not last_contact.is_empty():
 		var metal: bool = last_contact.collider.get_meta("surface_sound", "") == "metal"
 		var voice := impact_voices[next_impact]
@@ -81,14 +86,16 @@ func trigger(source: Vector3, view: Camera3D, excluded: RID, spread_pixels := 0.
 			mark.global_transform = Transform3D(Basis(Quaternion(Vector3.UP, hit_normal.normalized())), target_point + hit_normal * 0.003)
 			mark.show()
 		var spark_dir := (-shot_dir).reflect(hit_normal).lerp(hit_normal, 0.45).normalized()
+		surface_flash = contact_pool[contact_cursor]
+		contact_cursor = (contact_cursor + 1) % contact_pool.size()
 		surface_flash.show_pulse(last_contact.position + hit_normal * 0.02,
 			Color(1.0, 0.85, 0.45) if metal else Color(0.52, 0.45, 0.38), 0.12 if metal else 0.055, 0.15, Flash.Mode.SPARKS, spark_dir)
 
 func advance(delta: float) -> void:
 	source_flash.advance(delta)
-	surface_flash.advance(delta)
+	for effect in contact_pool: effect.advance(delta)
 
 func clear() -> void:
 	source_flash.clear()
-	surface_flash.clear()
+	for effect in contact_pool: effect.clear()
 	last_contact.clear()

@@ -45,7 +45,7 @@ var run := false
 var jump := false
 var action := false
 var reload := false
-var rounds := 30
+var rounds := 0
 var mags := 4
 var reload_left := 0.0
 var last_jump := 0
@@ -55,6 +55,7 @@ var flash := 0.0
 var indicator: MeshInstance3D
 
 func _ready() -> void:
+	rounds = avatar.CAPACITY
 	collision_layer = 4
 	collision_mask = 1
 	var capsule := CapsuleShape3D.new()
