@@ -742,31 +742,25 @@ func step_effects(delta: float) -> void:
 			cloud.node.queue_free()
 			clouds.erase(cloud)
 
+const BLAST_RADIUS := 5.0
+const ThrowBurst = preload("res://game/effects/throw_burst.gd")
+const THROW_SOUNDS := [
+	preload("res://game/audio/throwables/frag.wav"),
+	preload("res://game/audio/throwables/smoke.wav"),
+	preload("res://game/audio/throwables/flash.wav"),
+]
+
 @rpc("authority","reliable")
 func burst(kind: int,pos: Vector3,team_id: int) -> void:
 	if mode == "client" and not client_ready: return
-	Audio.play_at(self,pos,Audio.stream(["frag","smoke","flash"][kind]),-14,30 if kind != 1 else 16)
+	Audio.play_at(self, pos, THROW_SOUNDS[kind], [-9, -16, -13][kind], 30 if kind != 1 else 16)
 	if kind == 1:
-		spawn_smoke(pos,SmokeVolume.LIFE)
+		spawn_smoke(pos, SmokeVolume.LIFE)
 		return
-	var life := 0.22
-	var tint: Color = [Color(1,0.44,0.12,0.48),Color(0.42,0.48,0.52,0.9),Color(1,0.97,0.8,0.65)][kind]
-	var effect := Node3D.new()
+	var effect := ThrowBurst.new()
 	add_child(effect)
-	effect.position = pos
-	var count := [9,7,1][kind] as int
-	for i in range(count):
-		var angle := TAU*float(i)/count
-		var puff := sphere(tint,[0.42,1.45,1.1][kind],pos)
-		puff.reparent(effect,false)
-		puff.position = Vector3(cos(angle),0.22+(i%3)*0.35,sin(angle)) * (0.0 if kind==2 else 1.0)
-	if kind != 1:
-		var light := OmniLight3D.new()
-		light.light_color = tint
-		light.omni_range = 6
-		light.light_energy = (.35 if player.reduced_flash else .85) if kind==2 else 1.4
-		effect.add_child(light)
-	clouds.append({"node":effect,"time":life,"life":life,"kind":kind})
+	effect.global_position = pos
+	effect.setup(BLAST_RADIUS, kind == 2, player.reduced_flash)
 	if mode == "client": return
 	var units := actors.values()
 	units.append(player)
@@ -774,7 +768,7 @@ func burst(kind: int,pos: Vector3,team_id: int) -> void:
 		if unit.health <= 0: continue
 		var eye: Vector3 = unit.position+Vector3.UP
 		var distance := eye.distance_to(pos)
-		if distance > 5 or not get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(pos,eye,1)).is_empty(): continue
+		if distance > BLAST_RADIUS or not get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(pos,eye,1)).is_empty(): continue
 		if kind == 2:
 			if unit == player:
 				player.apply_flash(FLASH_DURATION)
@@ -782,7 +776,7 @@ func burst(kind: int,pos: Vector3,team_id: int) -> void:
 				unit.blind = FLASH_DURATION
 				if mode == "host" and not unit.bot:
 					flash_player.rpc_id(unit.participant_id,FLASH_DURATION)
-		else: damage(unit,roundi(48*(1-distance/5)),team_id)
+		else: damage(unit,roundi(48*(1-distance/BLAST_RADIUS)),team_id)
 
 func extra_pellets(unit: Node,origin: Vector3,direction: Vector3,team_id: int) -> void:
 	for i in range(1,Gear.pellets(unit.avatar.weapon)):
