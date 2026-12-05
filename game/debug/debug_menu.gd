@@ -5,6 +5,7 @@ var control_editor: Control
 const Settings = preload("res://game/debug/render_settings.gd")
 const Overlay = preload("res://game/debug/performance_overlay.gd")
 const Benchmark = preload("res://game/debug/render_benchmark.gd")
+const BenchmarkExport = preload("res://game/debug/benchmark_export.gd")
 
 var district: Node
 var navigation: Node
@@ -17,6 +18,9 @@ var benchmark_panel := PanelContainer.new()
 var benchmark_status := Label.new()
 var benchmark_cancel := Button.new()
 var benchmark_result := Label.new()
+var last_report: Dictionary = {}
+var save_dialog_open := false
+var export_status := Label.new()
 var profile_control := OptionButton.new()
 const PROFILE_NAMES := ["potato", "low", "medium", "high", "ultra", "custom"]
 var controls: Dictionary = {}
@@ -193,6 +197,17 @@ func build_menu() -> void:
 		column.add_child(start)
 		benchmark_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		column.add_child(benchmark_result)
+	# Remains available after reopening the game, including for older private reports.
+	var save_as := Button.new()
+	save_as.text = "Save last benchmark as..."
+	save_as.pressed.connect(save_last_benchmark)
+	column.add_child(save_as)
+	var copy := Button.new()
+	copy.text = "Copy last benchmark JSON"
+	copy.pressed.connect(copy_last_benchmark)
+	column.add_child(copy)
+	export_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(export_status)
 	section("GRAPHICS PROFILE")
 	for name in PROFILE_NAMES:
 		profile_control.add_item(name.capitalize())
@@ -386,12 +401,12 @@ func run_tank_benchmark() -> void:
 	benchmark.active=false
 	benchmark_panel.hide()
 	panel.show()
-	var report := FileAccess.open("user://dust-basin-benchmark.json",FileAccess.WRITE)
-	if report: report.store_string(JSON.stringify({"settings":settings.values,"results":results},"  "))
+	var report := BenchmarkExport.save({"settings":settings.values,"results":results,
+		"cancelled":benchmark.cancel_requested}, "dust-basin-benchmark")
 	var lines := PackedStringArray()
 	for result in results: lines.append("%s: %.1f FPS / %.1f GPU ms / %.0f draws" % [result.stage,result.fps,result.gpu_ms,result.draw_calls])
 	benchmark_result.text = "\n".join(lines)
-	if report: benchmark_result.text += "\nSaved: user://dust-basin-benchmark.json"
+	remember_report(report)
 
 func start_benchmark(legacy_suite: bool = false, geometry_suite: bool = true) -> void:
 	if benchmark.active or not opened or district.arena.mode != "offline": return
@@ -408,10 +423,55 @@ func finish_benchmark(result: Dictionary) -> void:
 	panel.show()
 	sync_controls()
 	var state := "Benchmark cancelled" if result.cancelled else "Benchmark complete"
-	if result.ok:
-		benchmark_result.text = "%s (%d stages).\nSaved: %s" % [state, result.stages, result.location]
+	benchmark_result.text = "%s (%d stages)." % [state, result.stages]
+	remember_report(result)
+
+func remember_report(report: Dictionary) -> void:
+	last_report = report
+	if report.ok:
+		export_status.text = "Saved: " + report.location
 	else:
-		benchmark_result.text = "%s. Downloads export failed.\nPrivate report: %s" % [state, result.location]
+		var fallback := "Private copy retained." if report.private_ok else "Report retained in memory only."
+		export_status.text = "%s\n%s: %s" % [fallback, "Downloads export failed", report.error]
+		if OS.has_feature("android"):
+			save_last_benchmark.call_deferred()
+
+func get_last_report() -> Dictionary:
+	if last_report.is_empty():
+		last_report = BenchmarkExport.latest_saved()
+	return last_report
+
+func save_last_benchmark() -> void:
+	if benchmark.active or save_dialog_open: return
+	var report := get_last_report()
+	if report.is_empty():
+		export_status.text = "No saved benchmark found."
+		return
+	save_dialog_open = true
+	var error := BenchmarkExport.open_save_dialog(report.filename, on_benchmark_save_selected.bind(report.payload))
+	if error != OK:
+		save_dialog_open = false
+		export_status.text = "Save dialog unavailable (%s). Use Copy last benchmark JSON." % error_string(error)
+
+func on_benchmark_save_selected(selected: bool, paths: PackedStringArray, _filter: int, payload: String) -> void:
+	save_dialog_open = false
+	if not selected or paths.is_empty():
+		export_status.text = "Save cancelled. You can retry or copy the JSON."
+		return
+	var error := BenchmarkExport.write_payload(paths[0], payload)
+	if error == OK:
+		export_status.text = "Benchmark saved to your selected location."
+	else:
+		export_status.text = "Save failed: %s. Retry or copy the JSON." % error_string(error)
+
+func copy_last_benchmark() -> void:
+	if benchmark.active or save_dialog_open: return
+	var report := get_last_report()
+	if report.is_empty():
+		export_status.text = "No saved benchmark found."
+		return
+	DisplayServer.clipboard_set(report.payload)
+	export_status.text = "Benchmark JSON copied to clipboard."
 
 
 func build_match_controls() -> void:
