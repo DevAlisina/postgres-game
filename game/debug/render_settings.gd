@@ -78,17 +78,15 @@ func save() -> void:
 
 func apply(district: Node, key: String = "") -> void:
 	var vp := district.get_viewport() as Viewport
+	if district.has_method("apply_tank_graphics"):
+		apply_viewport(vp,key)
+		district.apply_tank_graphics(values)
+		return
 	var env: Environment = district.get_node("NightAtmosphere").environment
 	var moon := district.get_node("SoftMoonlight") as DirectionalLight3D
 	if key in ["", "auto_open_doors"]: district.player.auto_open_doors = values.auto_open_doors
 	if key in ["", "reduced_flash"]: district.player.reduced_flash = values.reduced_flash
-	if key in ["", "scale"]: vp.scaling_3d_scale = values.scale
-	if key in ["", "msaa"]: vp.msaa_3d = values.msaa
-	if key in ["", "post_aa"]: vp.screen_space_aa = values.post_aa
-	if key in ["", "fps"]: Engine.max_fps = values.fps
-	if key in ["", "vsync"]:
-		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if values.vsync else DisplayServer.VSYNC_DISABLED)
-	if key in ["", "atlas"]: vp.positional_shadow_atlas_size = values.atlas
+	apply_viewport(vp,key)
 	if key in ["", "shadow_distance"]: moon.directional_shadow_max_distance = values.shadow_distance
 	if key in ["", "shadows"]:
 		moon.shadow_enabled = values.shadows != 0
@@ -124,3 +122,12 @@ func apply(district: Node, key: String = "") -> void:
 
 	if key in ["", "character_fast_lighting"]:
 		district.player.avatar.set_fast_lighting(values.character_fast_lighting)
+
+func apply_viewport(vp: Viewport,key: String) -> void:
+	if key in ["", "scale"]: vp.scaling_3d_scale = values.scale
+	if key in ["", "msaa"]: vp.msaa_3d = values.msaa
+	if key in ["", "post_aa"]: vp.screen_space_aa = values.post_aa
+	if key in ["", "fps"]: Engine.max_fps = values.fps
+	if key in ["", "vsync"]:
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if values.vsync else DisplayServer.VSYNC_DISABLED)
+	if key in ["", "atlas"]: vp.positional_shadow_atlas_size = values.atlas

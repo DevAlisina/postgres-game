@@ -4,6 +4,7 @@ extends CanvasLayer
 const Flow = preload("res://game/ui/game_flow.gd")
 const MenuTheme = preload("res://game/ui/menu_theme.gd")
 var district: Node
+var tank_mode := false
 var debug: Node
 var opened := false
 var settings_only := false
@@ -19,6 +20,7 @@ var column: VBoxContainer
 var connection_label: Label
 
 func _ready() -> void:
+	tank_mode = district.has_method("apply_tank_graphics")
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 40
 	backdrop = ColorRect.new()
@@ -54,7 +56,7 @@ func clear_column() -> void:
 func show_buttons() -> void:
 	clear_column()
 	var title := Label.new()
-	title.text = "PAUSED" if district.arena.mode == "offline" else "MATCH MENU"
+	title.text = "PAUSED" if (district.mode if tank_mode else district.arena.mode) == "offline" else "MATCH MENU"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 24)
 	column.add_child(title)
@@ -63,18 +65,21 @@ func show_buttons() -> void:
 	column.add_child(MenuTheme.button("Exit", exit_to_title))
 
 func lock_player() -> void:
+	if tank_mode:
+		district.set_menu_input(true)
+		return
 	district.player.menu_open = true
 	district.player.reset_controls()
 	district.player.use_queued = false
 	district.player.mouse_captured = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Input.emulate_mouse_from_touch = true
-	get_tree().paused = district.arena.mode == "offline"
+	get_tree().paused = (district.mode if tank_mode else district.arena.mode) == "offline"
 
 func open() -> void:
 	if opened or exiting: return
 	previous_pause = get_tree().paused
-	previous_mouse = district.player.mouse_captured
+	previous_mouse = false if tank_mode else district.player.mouse_captured
 	previous_emulation = Input.emulate_mouse_from_touch
 	opened = true
 	lock_player()
@@ -86,9 +91,10 @@ func resume() -> void:
 	if not opened or connecting or exiting: return
 	opened = false
 	set_menu_visible(false)
-	district.player.menu_open = false
+	if tank_mode: district.set_menu_input(false)
+	else: district.player.menu_open = false
 	Input.emulate_mouse_from_touch = previous_emulation
-	get_tree().paused = previous_pause if district.arena.mode == "offline" else false
+	get_tree().paused = previous_pause if (district.mode if tank_mode else district.arena.mode) == "offline" else false
 	if previous_mouse and not OS.has_feature("mobile"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		district.player.mouse_captured = true
@@ -113,7 +119,7 @@ func settings_closed() -> void:
 		debug.overlay.set_active(false)
 
 func navigate_back() -> void:
-	if exiting or debug.benchmark.active or district.arena.round_phase == "results": return
+	if exiting or debug.benchmark.active or (district.round_phase if tank_mode else district.arena.round_phase) == "results": return
 	if connecting:
 		exit_to_title()
 	elif debug.opened:
@@ -142,7 +148,7 @@ func _process(_delta: float) -> void:
 	if district.arena.client_ready and district.arena.has_local_snapshot:
 		connecting = false
 		resume()
-	elif district.arena.mode == "offline":
+	elif (district.mode if tank_mode else district.arena.mode) == "offline":
 		exit_with_reason(district.arena.status)
 	elif Time.get_ticks_msec() >= connection_deadline:
 		exit_with_reason("Connection timed out. Check the host IP and local network.")
@@ -154,5 +160,7 @@ func exit_with_reason(reason: String) -> void:
 	if exiting: return
 	exiting = true
 	debug.settings.save()
-	district.arena.shutdown_network()
-	Flow.return_to_menu(get_tree(), reason)
+	if tank_mode: district.exit_menu(reason)
+	else:
+		district.arena.shutdown_network()
+		Flow.return_to_menu(get_tree(), reason)

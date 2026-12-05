@@ -54,6 +54,13 @@ var paused_local := false
 var ending := 0.0
 var leaving := false
 var host_closed := false
+var atmosphere: Node
+var debug_menu: Node
+var pause_menu: Node
+var light_tick := 0.0
+var reduced_flash := false
+var death_tint: ColorRect
+var death_mix := 0.0
 
 func _ready() -> void:
 	name = "MatchWorld"
@@ -72,30 +79,9 @@ func _ready() -> void:
 		if box.size.x > 70 and box.size.z > 5: continue # bridge deck
 		obstacles.append(Rect2(Vector2(shape.position.x,shape.position.z)-Vector2(box.size.x,box.size.z)*.5,Vector2(box.size.x,box.size.z)))
 	build_navigation()
-	var environment := WorldEnvironment.new()
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("#c4d0ca")
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#cadbe4")
-	env.ambient_light_energy = .95
-	env.fog_enabled = true
-	env.fog_light_color = Color("#c4d0ca")
-	env.fog_density = .0015
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	environment.environment = env
-	add_child(environment)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-49,-34,0)
-	sun.light_color = Color("#ffebcd")
-	sun.light_energy = 1.6
-	sun.shadow_enabled = false
-	add_child(sun)
-	var settings := Settings.new()
-	settings.load_saved()
-	get_viewport().scaling_3d_scale = settings.values.scale
-	get_viewport().msaa_3d = settings.values.msaa
-	Engine.max_fps = settings.values.fps
+	atmosphere = preload("res://game/tank/dust_atmosphere.gd").new()
+	atmosphere.landscape = landscape
+	add_child(atmosphere)
 	camera.fov = 70
 	camera.far = 600
 	camera.near = .15
@@ -117,6 +103,15 @@ func _ready() -> void:
 	hud.world = self
 	layer.add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	death_tint = ColorRect.new()
+	death_tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	death_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tint := ShaderMaterial.new()
+	tint.shader = preload("res://game/ui/death_tint.gdshader")
+	death_tint.material = tint
+	layer.add_child(death_tint)
+	layer.move_child(death_tint,0)
+	death_tint.hide()
 	address = launch.get("address","")
 	port = int(launch.get("port",Flow.DEFAULT_PORT))
 	match launch.get("mode","offline"):
@@ -147,6 +142,38 @@ func _ready() -> void:
 					if "." in ip and not ip.begins_with("127."): ips.append(ip)
 				hud.status_text = "UDP %d · %s" % [port,", ".join(ips)]
 
+	debug_menu = preload("res://game/debug/debug_menu.gd").new()
+	debug_menu.name = "DebugMenu"
+	debug_menu.district = self
+	add_child(debug_menu)
+	pause_menu = preload("res://game/ui/pause_menu.gd").new()
+	pause_menu.name = "PauseMenu"
+	pause_menu.district = self
+	pause_menu.debug = debug_menu
+	add_child(pause_menu)
+	debug_menu.navigation = pause_menu
+	debug_menu.closed.connect(pause_menu.settings_closed)
+
+func apply_tank_graphics(values: Dictionary) -> void:
+	reduced_flash = values.reduced_flash
+	atmosphere.apply(values)
+
+func set_menu_input(open: bool) -> void:
+	paused_local = open
+	hud.reset_controls()
+	Input.emulate_mouse_from_touch = open
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _process(delta: float) -> void:
+	if not is_instance_valid(local): return
+	light_tick += delta
+	if light_tick >= .35:
+		light_tick = 0.0
+		atmosphere.update_lights(local.position)
+	death_mix = move_toward(death_mix,1.0 if local.hp<=0 else 0.0,delta*2.5)
+	death_tint.visible = death_mix>0.001
+	death_tint.material.set_shader_parameter("strength",death_mix)
+
 func standable(p: Vector2, margin := 2.0) -> bool:
 	if absf(p.x)>117 or absf(p.y)>117: return false
 	# Test hull footprint, including the lakeshore, rather than only its center.
@@ -154,6 +181,23 @@ func standable(p: Vector2, margin := 2.0) -> bool:
 		if Terrain.wet(p.x+o.x,p.y+o.y): return false
 	for box in obstacles:
 		if box.grow(margin).has_point(p): return false
+	return true
+
+func can_occupy(p: Vector2,yaw: float) -> bool:
+	var c := cos(yaw)
+	var s := sin(yaw)
+	for sample in [Vector2.ZERO,Vector2(-1.65,-2.5),Vector2(1.65,-2.5),Vector2(-1.65,2.5),Vector2(1.65,2.5),Vector2(0,-3),Vector2(0,3),Vector2(-1.9,0),Vector2(1.9,0)]:
+		var at: Vector2 = p+sample.rotated(-yaw)
+		if absf(at.x)>119 or absf(at.y)>119 or Terrain.wet(at.x,at.y): return false
+	var ac := absf(c)
+	var ast := absf(s)
+	for box in obstacles:
+		var d := box.get_center()-p
+		var bw := box.size.x*.5+.12
+		var bd := box.size.y*.5+.12
+		if absf(d.x)>bw+2.02*ac+3.12*ast or absf(d.y)>bd+2.02*ast+3.12*ac: continue
+		if absf(d.x*c-d.y*s)>2.02+bw*ac+bd*ast or absf(d.x*s+d.y*c)>3.12+bw*ast+bd*ac: continue
+		return false
 	return true
 
 func build_navigation() -> void:
@@ -338,9 +382,10 @@ func drive(unit: Node,delta: float) -> void:
 	unit.speed=move_toward(unit.speed,desired,(4.5 if absf(desired)<absf(unit.speed) else 2.3)*delta)
 	unit.turn=lerpf(unit.turn,-drive_input.x*.75,1-exp(-5*delta))
 	var new_yaw: float = old_yaw+unit.turn*delta
-	unit.rotation.y=new_yaw
+	if can_occupy(Vector2(unit.position.x,unit.position.z),new_yaw): unit.rotation.y=new_yaw
+	else: unit.turn=0
 	var next: Vector3 = unit.position-unit.global_basis.z*unit.speed*delta
-	if standable(Vector2(next.x,next.z),2.0):
+	if can_occupy(Vector2(next.x,next.z),unit.rotation.y):
 		var blocked := false
 		for other in actors.values():
 			if other!=unit and other.hp>0 and other.position.distance_squared_to(next)<34: blocked=true; break
@@ -482,6 +527,7 @@ func impact_event(at: Vector3) -> void:
 func effect(at: Vector3,small: bool) -> void:
 	var fx := Burst.new()
 	fx.small=small
+	fx.reduced_flash=reduced_flash
 	add_child(fx)
 	fx.position=at
 

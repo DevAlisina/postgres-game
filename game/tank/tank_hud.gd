@@ -1,4 +1,5 @@
 extends Control
+const DrawUI = preload("res://game/ui/shared_hud_draw.gd")
 const Layout = preload("res://game/ui/control_layout.gd")
 var world: Node
 var layout := Layout.new()
@@ -9,53 +10,37 @@ var fire_id := -1
 var mouse_look := false
 var mouse_fire := false
 var status_text := ""
-var pause_panel: Control
+var control_layout: RefCounted:
+	get: return layout
+var editing_controls := false
 
 func _ready() -> void:
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	layout.load_saved()
-	pause_panel=PanelContainer.new()
-	pause_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	var col := VBoxContainer.new()
-	pause_panel.add_child(col)
-	for label in ["Resume","Exit to menu"]:
-		var button := Button.new()
-		button.text=label
-		button.custom_minimum_size=Vector2(210,48)
-		if label=="Resume": button.pressed.connect(toggle_pause)
-		else: button.pressed.connect(func(): world.exit_menu())
-		col.add_child(button)
-	add_child(pause_panel)
-	pause_panel.hide()
 
 func _process(_delta: float) -> void:
-	if world.round_phase=="results": pause_panel.hide()
 	var keys := Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
 	world.input_move=(keys+stick).limit_length() if not world.paused_local else Vector2.ZERO
 	world.input_fire=(fire_id!=-1 or mouse_fire or Input.is_physical_key_pressed(KEY_SPACE)) and not world.paused_local
 	queue_redraw()
 
-func toggle_pause() -> void:
-	if world.round_phase=="results": return
-	world.paused_local=not world.paused_local
+func control_rect(key: String) -> Rect2:
+	return layout.rect(key,get_viewport_rect().size)
+func control_scale(key: String) -> float:
+	return float(layout.values.get(key,{}).get("scale",1.0))
+func reset_controls() -> void:
 	stick=Vector2.ZERO
 	move_id=-1
 	look_id=-1
 	fire_id=-1
 	mouse_fire=false
 	mouse_look=false
-	pause_panel.visible=world.paused_local
-	Input.emulate_mouse_from_touch=world.paused_local
-
+	world.input_move=Vector2.ZERO
+	world.input_fire=false
+func toggle_pause() -> void:
+	if is_instance_valid(world.pause_menu): world.pause_menu.navigate_back()
 func _notification(what: int) -> void:
-	if what==NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready(): toggle_pause()
-	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
-		stick=Vector2.ZERO
-		move_id=-1
-		look_id=-1
-		fire_id=-1
-		mouse_fire=false
-		mouse_look=false
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and is_instance_valid(world): reset_controls()
 
 func move_stick(at: Vector2) -> void:
 	var rect := layout.rect("move",get_viewport_rect().size)
@@ -67,14 +52,13 @@ func look(delta: Vector2) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not is_instance_valid(world) or world.round_phase=="results": return
-	if event.is_action_pressed("ui_cancel"): toggle_pause(); get_viewport().set_input_as_handled(); return
 	if world.paused_local: return
 	var screen := get_viewport_rect().size
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			if Rect2(screen-Vector2(60,screen.y),Vector2(60,54)).has_point(event.position): toggle_pause()
 			elif layout.rect("fire",screen).has_point(event.position): fire_id=event.index
-			elif event.position.x<screen.x*.43 and move_id==-1: move_id=event.index; move_stick(event.position)
+			elif layout.rect("move",screen).has_point(event.position) and move_id==-1: move_id=event.index; move_stick(event.position)
 			elif look_id==-1: look_id=event.index
 		else:
 			if event.index==move_id: move_id=-1; stick=Vector2.ZERO
@@ -107,11 +91,13 @@ func _draw() -> void:
 	draw_string(font,Vector2(12,screen.y-12),status_text,HORIZONTAL_ALIGNMENT_LEFT,screen.x*.45,13)
 	var m := layout.rect("move",screen)
 	var f := layout.rect("fire",screen)
-	for rect in [m,f]:
-		draw_circle(rect.get_center(),rect.size.x*.5,Color(1,1,1,.11))
-		draw_arc(rect.get_center(),rect.size.x*.5,0,TAU,48,Color(1,1,1,.47),2,true)
-	draw_circle(m.get_center()+stick*m.size.x*.35,m.size.x*.15,Color(1,1,1,.4))
-	draw_string(font,f.get_center()+Vector2(-f.size.x*.5,6),"FIRE",HORIZONTAL_ALIGNMENT_CENTER,f.size.x,17)
+	DrawUI.joystick(self,m.get_center(),m.size.x*.5,stick*m.size.x*.35)
+	var base := layout.base_rect("fire",screen)
+	var factor := f.size.x/base.size.x
+	draw_set_transform(f.position-base.position*factor,0,Vector2.ONE*factor)
+	DrawUI.trigger(self,base.get_center(),base.size.x*.5,Color.WHITE)
+	draw_set_transform(Vector2.ZERO)
+	if editing_controls: return
 	draw_circle(center,3,Color.WHITE)
 	for dir in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]: draw_line(center+dir*10,center+dir*21,Color.WHITE,2,true)
 	if is_instance_valid(world.local):

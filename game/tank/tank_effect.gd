@@ -2,6 +2,7 @@ extends Node3D
 ## Stylized non-persistent explosion and smoke; no real-world explosive model.
 const Smoke = preload("res://game/effects/smoke_volume.gd")
 var small := false
+var reduced_flash := false
 var age := 0.0
 var life := 2.1
 var puffs: Array[MeshInstance3D] = []
@@ -37,15 +38,17 @@ func _ready() -> void:
 	add_child(core)
 	flash.light_color=Color("#ffc28a")
 	flash.omni_range=8 if small else 15
+	flash.visible = not reduced_flash
+	core.visible = not reduced_flash
 	add_child(flash)
 
 func _process(delta: float) -> void:
 	age+=delta
 	if age>=life: queue_free(); return
 	var t := age/life
-	core.visible=age<.11
+	core.visible=age<.11 and not reduced_flash
 	core.scale=Vector3.ONE*(1+age*8)*(1 if small else 2.4)
-	flash.light_energy=(1.8 if small else 3.2)*(1-smoothstep(0,.2,age))
+	flash.light_energy=0.0 if reduced_flash else (1.8 if small else 3.2)*(1-smoothstep(0,.2,age))
 	material.albedo_color=Color(.45,.40,.34,(1-t)*.8)
 	for i in range(puffs.size()):
 		puffs[i].position=offsets[i]*(.25+1.2*t)

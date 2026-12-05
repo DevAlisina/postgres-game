@@ -2,6 +2,7 @@ extends Control
 ## Draws selection handles over the real first-person HUD, with gameplay input locked.
 signal finished(saved: bool)
 var player: Node
+var editable_keys: Array = []
 var original: Dictionary
 var selected := ""
 var fingers := {}
@@ -16,6 +17,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if editable_keys.is_empty(): editable_keys.assign(player.control_layout.KEYS)
 	original = player.control_layout.values.duplicate(true)
 	player.editing_controls = true
 	player.reset_controls()
@@ -44,7 +46,7 @@ func toolbar() -> Array[Rect2]:
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	var screen := get_viewport_rect().size
-	for key in player.control_layout.KEYS:
+	for key in editable_keys:
 		var rect: Rect2 = player.control_rect(key)
 		var ink := Color("#75d6cf") if selected == key else Color(1,1,1,.35)
 		draw_rect(rect.grow(3),ink,false,2 if selected == key else 1)
@@ -65,14 +67,14 @@ func pick(point: Vector2) -> bool:
 			match i:
 				0: close_editor(true)
 				1:
-					player.control_layout.values.clear()
+					for key in editable_keys: player.control_layout.values.erase(key)
 					selected = ""
 					queue_redraw()
 				2: close_editor(false)
 			return false
 	var nearest := INF
 	var choice := ""
-	for key in player.control_layout.KEYS:
+	for key in editable_keys:
 		var rect: Rect2 = player.control_rect(key)
 		if rect.grow(6).has_point(point):
 			var distance := rect.get_center().distance_squared_to(point)

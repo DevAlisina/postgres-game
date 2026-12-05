@@ -31,6 +31,7 @@ var host_button := Button.new()
 var join_button := Button.new()
 var leave_button := Button.new()
 
+var tank_mode := false
 var updating := false
 var previous_pause := false
 var previous_mouse := false
@@ -41,6 +42,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().quit_on_go_back = false
 	add_child(overlay)
+	tank_mode = district.has_method("apply_tank_graphics")
 	build_menu()
 	benchmark.district = district
 	benchmark.settings = settings
@@ -70,6 +72,20 @@ func toggle_menu() -> void:
 		control_editor.close_editor(false)
 		return
 	opened = not opened
+	if tank_mode:
+		if opened:
+			previous_emulation = Input.emulate_mouse_from_touch
+			district.set_menu_input(true)
+			panel.show()
+			overlay.set_active(false)
+		else:
+			panel.hide()
+			settings.save()
+			district.set_menu_input(false)
+			Input.emulate_mouse_from_touch = previous_emulation
+			overlay.set_active(settings.values.overlay)
+			closed.emit()
+		return
 	if opened:
 		previous_pause = get_tree().paused
 		previous_mouse = district.player.mouse_captured
@@ -118,7 +134,7 @@ func build_menu() -> void:
 	var header := HBoxContainer.new()
 	outer.add_child(header)
 	var title := Label.new()
-	title.text = "SECTOR 07  /  DEBUG"
+	title.text = "DUST BASIN  /  DEBUG" if tank_mode else "ARENA  /  DEBUG"
 	title.add_theme_font_size_override("font_size",20)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
@@ -138,33 +154,38 @@ func build_menu() -> void:
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation",8)
 	scroll.add_child(column)
-	build_match_controls()
+	if not tank_mode: build_match_controls()
+	else:
+		# These controls are infantry-only; release unused nodes rather than orphaning them.
+		for unused in [network_status,blue_count,red_count,address,port,host_button,join_button,leave_button,benchmark_result]:
+			unused.free()
 	section("USER INTERFACE")
-	toggle("auto_open_doors","Auto-open nearby doors")
+	if not tank_mode: toggle("auto_open_doors","Auto-open nearby doors")
 	var layout_button := Button.new()
 	layout_button.text = "Customize touch controls"
 	layout_button.pressed.connect(open_control_editor)
 	column.add_child(layout_button)
 	section("DIAGNOSTICS")
 	toggle("overlay","Performance overlay")
-	var start := Button.new()
-	start.text = "Start geometry benchmark (24 tests)"
-	start.pressed.connect(func(): start_benchmark(false, true))
-	column.add_child(start)
-	var lighting := Button.new()
-	lighting.text = "Lighting comparison (22 tests)"
-	lighting.pressed.connect(func(): start_benchmark(false, false))
-	column.add_child(lighting)
-	var legacy := Button.new()
-	legacy.text = "Legacy light diagnostics (28 tests)"
-	legacy.pressed.connect(func(): start_benchmark(true))
-	column.add_child(legacy)
-	var description := Label.new()
-	description.text = "24 tests • ~5 min • culling, LOD, AA, shadows\nJSON: Downloads/PostgresGame or private files."
-	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(description)
-	benchmark_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(benchmark_result)
+	if not tank_mode:
+		var start := Button.new()
+		start.text = "Start geometry benchmark (24 tests)"
+		start.pressed.connect(func(): start_benchmark(false, true))
+		column.add_child(start)
+		var lighting := Button.new()
+		lighting.text = "Lighting comparison (22 tests)"
+		lighting.pressed.connect(func(): start_benchmark(false, false))
+		column.add_child(lighting)
+		var legacy := Button.new()
+		legacy.text = "Legacy light diagnostics (28 tests)"
+		legacy.pressed.connect(func(): start_benchmark(true))
+		column.add_child(legacy)
+		var description := Label.new()
+		description.text = "24 tests • ~5 min • culling, LOD, AA, shadows\nJSON: Downloads/PostgresGame or private files."
+		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(description)
+		benchmark_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(benchmark_result)
 	section("GRAPHICS PROFILE")
 	for name in PROFILE_NAMES:
 		profile_control.add_item(name.capitalize())
@@ -186,11 +207,11 @@ func build_menu() -> void:
 	choice("fps","Frame limit",["Unlimited","30 FPS","60 FPS","90 FPS"],[0,30,60,90])
 	toggle("vsync","VSync")
 	section("GEOMETRY")
-	choice("character_quality","Character detail",["Low","Medium","High"],[0,1,2])
-	toggle("character_fast_lighting","Fast character lighting (A/B)")
-	toggle("occlusion","Occlusion culling")
+	if not tank_mode: choice("character_quality","Character detail",["Low","Medium","High"],[0,1,2])
+	if not tank_mode: toggle("character_fast_lighting","Fast character lighting (A/B)")
+	if not tank_mode: toggle("occlusion","Occlusion culling")
 	choice("lod_threshold","Mesh LOD (pixel error)",["Off","0.5 px","1 px","1.5 px","2.5 px","4 px"],[0.0,0.5,1.0,1.5,2.5,4.0])
-	toggle("backface","Safe backface culling")
+	if not tank_mode: toggle("backface","Safe backface culling")
 	section("LIGHTING & SHADOWS")
 	choice("dynamic_lights","Dynamic object lights",["Off","2","4","8","16"],[0,2,4,8,16])
 	choice("reflection_quality","Surface reflections",["Off","Highlights only","Baked map","Blended maps"],[0,1,2,3])
@@ -198,14 +219,14 @@ func build_menu() -> void:
 	choice("shadows","Dynamic shadows",["Off","Selected lights","All lights"],[0,1,2])
 	choice("atlas","Local shadow atlas",["512","1024","2048","4096"],[512,1024,2048,4096])
 	slider("shadow_distance","Shadow distance (m)",10,65,1)
-	slider("emissive_spill","Emissive light spill",0,2,.01)
+	if not tank_mode: slider("emissive_spill","Emissive light spill",0,2,.01)
 	section("ATMOSPHERE")
 	toggle("glow","Glow")
 	slider("glow_intensity","Glow intensity",0,2,.01)
 	toggle("fog","Fog")
 	slider("fog_density","Fog density",0,.06,.001)
 	slider("ambient","Ambient light energy",0,1.5,.01)
-	slider("wetness","Surface wetness",0,1,.01)
+	if not tank_mode: slider("wetness","Surface wetness",0,1,.01)
 	var reset := Button.new()
 	reset.text = "Restore defaults"
 	reset.pressed.connect(func():
@@ -361,7 +382,7 @@ func build_match_controls() -> void:
 	column.add_child(network_status)
 
 func _process(_delta: float) -> void:
-	if not opened: return
+	if not opened or tank_mode: return
 	var arena: Node = district.arena
 	network_status.text = arena.status
 	blue_count.editable = arena.mode != "client"
@@ -376,7 +397,8 @@ func open_control_editor() -> void:
 	if not opened or is_instance_valid(control_editor) or benchmark.active: return
 	panel.hide()
 	control_editor = ControlEditor.new()
-	control_editor.player = district.player
+	control_editor.player = district.hud if tank_mode else district.player
+	if tank_mode: control_editor.editable_keys = ["move","fire"]
 	control_editor.finished.connect(func(_saved: bool):
 		control_editor = null
 		Input.emulate_mouse_from_touch = true

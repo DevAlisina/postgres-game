@@ -8,6 +8,7 @@ var turret: Node3D
 var tube: Node3D
 var tube_rest: Vector3
 var marker: Label3D
+var contact_shadow: MeshInstance3D
 var id := 0
 var team := 0
 var nickname := ""
@@ -53,6 +54,17 @@ func _ready() -> void:
 	var animation: AnimationPlayer = model.find_child("AnimationPlayer",true,false)
 	if animation: animation.stop()
 	batch_tracks()
+	# A single soft ground contact decal remains visible even on the Potato preset.
+	contact_shadow = MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(5.6,8.0)
+	contact_shadow.mesh = plane
+	var shadow_material := ShaderMaterial.new()
+	shadow_material.shader = preload("res://game/tank/tank_contact.gdshader")
+	contact_shadow.material_override = shadow_material
+	contact_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	contact_shadow.position.y = .06
+	add_child(contact_shadow)
 	marker = Label3D.new()
 	marker.text = number
 	marker.position.y = 3.8
@@ -124,6 +136,8 @@ func visual_pose(delta: float) -> void:
 	var right := position+r*1.65
 	model.rotation.x = lerpf(model.rotation.x,clampf(atan2(Terrain.deck(front.x,front.z)-Terrain.deck(back.x,back.z),5),-.35,.35)+recoil*.035,1-exp(-9*delta))
 	model.rotation.z = lerpf(model.rotation.z,clampf(atan2(Terrain.deck(right.x,right.z)-Terrain.deck(left.x,left.z),3.3),-.35,.35),1-exp(-9*delta))
+	contact_shadow.rotation.x = model.rotation.x-recoil*.035
+	contact_shadow.rotation.z = model.rotation.z
 	model.position = Vector3(0,0,recoil*.08).rotated(Vector3.UP,turret.rotation.y)
 	tube.position = tube_rest+Vector3(0,0,recoil*.28)
 	recoil = move_toward(recoil,0,delta*3.5)

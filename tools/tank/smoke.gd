@@ -9,6 +9,35 @@ func verify() -> void:
 	await scene_changed
 	var w: Node = current_scene
 	assert(w.MAP_ID=="dust_basin" and w.actors.size()==7)
+	var debug: Node = w.debug_menu
+	var pause_menu: Node = w.pause_menu
+	assert(debug.tank_mode and pause_menu.tank_mode)
+	debug.settings.select_profile("potato")
+	debug.settings.apply(w)
+	assert(w.atmosphere.light_budget==0 and not w.atmosphere.sun.shadow_enabled)
+	debug.settings.select_profile("high")
+	debug.settings.apply(w)
+	assert(w.atmosphere.light_budget==8 and w.atmosphere.sun.shadow_enabled)
+	assert(w.atmosphere.env.fog_density < debug.settings.values.fog_density)
+	debug.settings.select_profile("medium")
+	debug.settings.apply(w)
+	debug.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	assert(pause_menu.opened and w.paused_local)
+	pause_menu.open_settings()
+	assert(debug.opened and not pause_menu.center.visible)
+	debug.open_control_editor()
+	assert(w.hud.editing_controls and debug.control_editor.editable_keys==["move","fire"])
+	var before: Dictionary = w.hud.control_layout.values.duplicate(true)
+	var screen: Vector2 = w.hud.get_viewport_rect().size
+	w.hud.control_layout.place("fire",screen*.5,1.5,screen)
+	assert(w.hud.control_rect("fire").size.x==120)
+	debug.control_editor.close_editor(false)
+	assert(w.hud.control_layout.values==before)
+	debug.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	assert(pause_menu.center.visible and w.paused_local)
+	pause_menu.resume()
+	assert(not w.paused_local and not pause_menu.opened)
+	print("PASS: shared graphics presets, pause/settings navigation, touch layout editing")
 	var counts: Dictionary=w.landscape.get_meta("counts")
 	assert(counts.trees==182 and counts.ruins==12 and counts.grass==4120)
 	var mesh: MeshInstance3D=w.landscape.get_node("land_01")
@@ -53,6 +82,7 @@ func verify() -> void:
 	assert(w.local.wheels.size()>0)
 	assert(Terrain.wet(50,0) and not Terrain.wet(50,12))
 	assert(w.standable(Vector2(50,12)) and not w.standable(Vector2(50,0)))
+	assert(w.can_occupy(Vector2(50,12),PI/2) and not w.can_occupy(Vector2(50,0),PI/2))
 	assert(w.nav.get_point_path(w.nearest_cell(Vector3(-86,0,12)),w.nearest_cell(Vector3(106,0,12))).size()>10)
 	for a in w.actors.values():
 		for b in w.actors.values():

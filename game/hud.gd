@@ -3,6 +3,7 @@ extends Control
 var player: CharacterBody3D
 var reload_mix := 0.0
 var death_tint: ColorRect
+const DrawUI = preload("res://game/ui/shared_hud_draw.gd")
 const ICONS = preload("res://game/ui/equipment_icons.png")
 
 func _process(delta: float) -> void:
@@ -84,12 +85,7 @@ func _draw() -> void:
 	var fire_center := fire_box.get_center()
 	var fire_color := Color("#a6eee5") if player.avatar.preview_time >= 0.0 else Color.WHITE
 	if active or player.avatar.reaching: fire_color.a = .35
-	draw_action_circle(fire_center,fire_box.size.x*.5)
-	var guard := PackedVector2Array()
-	for point in [Vector2(-23,-15),Vector2(23,-15),Vector2(18,-15),Vector2(18,0),Vector2(14,10),Vector2(5,16),Vector2(-17,16),Vector2(-23,10)]:
-		guard.append(fire_center+point)
-	draw_polyline(guard,fire_color,4,true)
-	draw_polyline(PackedVector2Array([fire_center+Vector2(-4,-14),fire_center+Vector2(-9,-5),fire_center+Vector2(-8,3),fire_center+Vector2(-3,8)]),fire_color,5,true)
+	DrawUI.trigger(self,fire_center,fire_box.size.x*.5,fire_color)
 	end_control()
 	if reload_mix > 0.0:
 		var progress := clampf(1.0 - a.reload_left / maxf(a.reload_duration, 0.001), 0.0, 1.0)
@@ -121,8 +117,7 @@ func _draw() -> void:
 	if player.move_finger != -1 or player.editing_controls or player.control_layout.values.has("move"):
 		var origin: Vector2 = player.stick_origin if player.move_finger != -1 and not player.editing_controls else player.control_rect("move").get_center()
 		var radius: float = player.move_radius()
-		draw_circle(origin, radius, Color(0.04, 0.08, 0.1, 0.62), true, -1.0, true)
-		draw_arc(origin, radius, 0, TAU, 48, Color(1, 1, 1, 0.55), 2.0, true)
+		DrawUI.joystick_base(self,origin,radius)
 		var sprint_color := Color("#d5b573") if player.sprinting else Color(1, 1, 1, 0.64)
 		# Forward sprint activation arc; the ring does not consume touches.
 		var angle := acos(player.RUN_FORWARD_CONE)
