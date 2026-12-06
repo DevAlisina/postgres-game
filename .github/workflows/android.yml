@@ -176,9 +176,21 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y xvfb xauth libgl1-mesa-dri
           fi
-          LIBGL_ALWAYS_SOFTWARE=1 XDG_DATA_HOME="$RUNNER_TEMP/compatibility-test" \
-            timeout 120s xvfb-run -a godot --path . --rendering-method gl_compatibility --rendering-driver opengl3 \
-            --audio-driver Dummy --resolution 960x540 --script tools/compatibility_smoke.gd 2>&1 | tee "$RUNNER_TEMP/compatibility.log"
+          # The hosted runner uses CPU-based llvmpipe; rendering all three maps
+          # can exceed two minutes on a contended runner. Keep the test mandatory.
+          if LIBGL_ALWAYS_SOFTWARE=1 XDG_DATA_HOME="$RUNNER_TEMP/compatibility-test" \
+            timeout --kill-after=15s 600s xvfb-run -a godot --path . --rendering-method gl_compatibility --rendering-driver opengl3 \
+            --audio-driver Dummy --resolution 960x540 --script tools/compatibility_smoke.gd 2>&1 | tee "$RUNNER_TEMP/compatibility.log"; then
+            :
+          else
+            status=$?
+            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+              echo "::error::Compatibility rendering exceeded its 10-minute deadline or was killed."
+            else
+              echo "::error::Compatibility rendering failed (exit $status)."
+            fi
+            exit "$status"
+          fi
           grep -F 'PASS: all three maps rendered with Compatibility' "$RUNNER_TEMP/compatibility.log"
           if grep -Eiq 'shader compilation failed|shader error|SCRIPT ERROR|Parse Error|Failed to load script' "$RUNNER_TEMP/compatibility.log"; then
             exit 1
