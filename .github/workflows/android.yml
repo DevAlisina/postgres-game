@@ -26,7 +26,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -106,7 +106,7 @@ jobs:
 
           template_dir="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
           mkdir -p "$template_dir"
-          unzip -q -j "$RUNNER_TEMP/templates.tpz" 'templates/android_source.zip' 'templates/android_debug.apk' -d "$template_dir"
+          unzip -q -j "$RUNNER_TEMP/templates.tpz" 'templates/android_source.zip' 'templates/android_debug.apk' 'templates/android_release.apk' -d "$template_dir"
           unzip -q "$template_dir/android_source.zip" -d android/build
           printf '%s' "${GODOT_VERSION}.stable" > android/.build_version
 
@@ -263,7 +263,68 @@ jobs:
           sha256sum -c SHA256SUMS.txt
           ls -lh postgres-game.apk postgres-game.7z SHA256SUMS.txt
 
-      - name: Precompress and verify signed APK (experimental PCF)
+      - name: Export and verify optimized Release APK
+        run: |
+          set -o pipefail
+          # Use the official Release template, but preserve the existing preview certificate.
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$GODOT_ANDROID_KEYSTORE_DEBUG_PATH"
+          export GODOT_ANDROID_KEYSTORE_RELEASE_USER="$GODOT_ANDROID_KEYSTORE_DEBUG_USER"
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD"
+          mkdir -p build
+          for attempt in 1 2 3; do
+            echo "::group::Godot Android release export attempt $attempt"
+            if timeout --kill-after=30s 12m godot --headless --path . --export-release Android build/postgres-game-release.apk; then
+              echo "::endgroup::"
+              break
+            else
+              result=$?
+            fi
+            echo "::endgroup::"
+            echo "::warning::Android export attempt $attempt exited with status $result"
+            # Godot buffers the Gradle subprocess output. Show the daemon's
+            # latest log on failure so a stalled export has actionable diagnostics.
+            daemon_log="$(find "$HOME/.gradle/daemon" -name 'daemon-*.out.log' -type f -printf '%T@ %p\n' 2>/dev/null | sort -nr | sed -n '1s/^[^ ]* //p' || true)"
+            if [ -n "$daemon_log" ]; then
+              echo "::group::Gradle daemon log (last 100 lines)"
+              tail -n 100 "$daemon_log"
+              echo "::endgroup::"
+            fi
+            if [ "$attempt" -eq 3 ]; then exit "$result"; fi
+            rm -f build/postgres-game-release.apk
+            sleep "$((attempt * 12))"
+          done
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          "$tools/apksigner" verify --verbose --print-certs build/postgres-game-release.apk | tee "$RUNNER_TEMP/release-apk-signature.log"
+          expected="$(cat "$RUNNER_TEMP/debug-cert.sha256")"
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/release-apk-signature.log")"
+          test "$actual" = "$expected"
+          manifest="$("$tools/aapt" dump badging build/postgres-game-release.apk)"
+          grep -Fx "sdkVersion:'24'" <<< "$manifest"
+          if grep -Eq "^uses-feature: name='android.hardware.vulkan.version'" <<< "$manifest"; then
+            echo "Vulkan must not be a required installation feature"; exit 1
+          fi
+          grep -Fx "targetSdkVersion:'36'" <<< "$manifest"
+          # Both preview variants must update the same installed package and version.
+          package_line="$(sed -n '/^package: /p' <<< "$manifest" | cut -d' ' -f1-4)"
+          debug_package_line="$("$tools/aapt" dump badging build/postgres-game.apk | sed -n '/^package: /p' | cut -d' ' -f1-4)"
+          test -n "$package_line"
+          test "$package_line" = "$debug_package_line"
+          if grep -Fxq "application-debuggable" <<< "$manifest"; then
+            echo "::error::Expected a non-debuggable Release APK"; exit 1
+          fi
+          abis="$(unzip -Z1 build/postgres-game-release.apk | awk -F/ '$1 == "lib" && $3 ~ /\.so$/ {print $2}' | sort -u)"
+          printf 'Packaged native ABIs: %s\n' "$abis"
+          case "$APK_VARIANT" in
+            arm64) expected_abis="arm64-v8a" ;;
+            universal) expected_abis=$'arm64-v8a\narmeabi-v7a\nx86\nx86_64' ;;
+            *) exit 1 ;;
+          esac
+          test "$abis" = "$expected_abis"
+          for abi in $expected_abis; do
+            unzip -Z1 build/postgres-game-release.apk | grep -Fx "lib/$abi/libgodot_android.so"
+          done
+
+      - name: Precompress and verify optimized Release APK
         timeout-minutes: 35
         run: |
           # Pin the upstream release and its downloaded archive checksum.
@@ -280,21 +341,21 @@ jobs:
           cd build
           # Reversible preprocessing of embedded streams, followed by LZMA2.
           # Limit compression memory and threads on the shared CI runner.
-          "$precomp" -cl -lm2048 -lt2 -opostgres-game.pcf postgres-game.apk
-          test -s postgres-game.pcf
-          "$precomp" -r "-o$precomp_dir/restored.apk" postgres-game.pcf
-          cmp postgres-game.apk "$precomp_dir/restored.apk"
+          "$precomp" -cl -lm2048 -lt2 -opostgres-game-release.pcf postgres-game-release.apk
+          test -s postgres-game-release.pcf
+          "$precomp" -r "-o$precomp_dir/restored.apk" postgres-game-release.pcf
+          cmp postgres-game-release.apk "$precomp_dir/restored.apk"
           "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" verify "$precomp_dir/restored.apk"
 
           # Preserve both existing downloads and include the PCF checksum.
-          sha256sum postgres-game.apk postgres-game.7z postgres-game.pcf > SHA256SUMS.txt
+          sha256sum postgres-game.apk postgres-game.7z postgres-game-release.pcf > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
-          ls -lh postgres-game.apk postgres-game.7z postgres-game.pcf SHA256SUMS.txt
+          ls -lh postgres-game.apk postgres-game.7z postgres-game-release.apk postgres-game-release.pcf SHA256SUMS.txt
           {
             echo '### Android download sizes'
             echo '| File | Bytes |'
             echo '| --- | ---: |'
-            for file in postgres-game.apk postgres-game.7z postgres-game.pcf; do
+            for file in postgres-game.apk postgres-game.7z postgres-game-release.apk postgres-game-release.pcf; do
               printf '| %s | %s |\n' "$file" "$(stat -c %s "$file")"
             done
           } >> "$GITHUB_STEP_SUMMARY"
@@ -303,6 +364,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "android-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" build/postgres-game.apk build/postgres-game.7z build/postgres-game.pcf build/SHA256SUMS.txt \
+          restored_sha="$(sha256sum build/postgres-game-release.apk | cut -d' ' -f1)"
+          gh release create "android-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" build/postgres-game.apk build/postgres-game.7z build/postgres-game-release.pcf build/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --prerelease --title "Android preview ${GITHUB_RUN_NUMBER} ($APK_VARIANT)" \
-            --notes "Branch: $GITHUB_REF_NAME. Debug-signed $APK_VARIANT APK for Android 7+ (OpenGL ES 3.0); Android 10+ with Vulkan 1.1 defaults to Mobile. arm64 = ARM64 only; universal = ARM64, ARMv7, x86 and x86_64. For a smaller download, extract postgres-game.7z and install the unchanged APK. Experimental PCF download: restore using Precomp v0.4.7 (precomp -r postgres-game.pcf), then install the resulting unchanged APK. SHA256SUMS.txt verifies all three downloads. Uses the persistent preview signing key; updates preserve app data. Uninstall once only if migrating from an older differently signed CI build. Source commit: $GITHUB_SHA"
+            --notes "Branch: $GITHUB_REF_NAME. Debug-signed $APK_VARIANT APK for Android 7+ (OpenGL ES 3.0); Android 10+ with Vulkan 1.1 defaults to Mobile. arm64 = ARM64 only; universal = ARM64, ARMv7, x86 and x86_64. For a smaller download, extract postgres-game.7z and install the unchanged APK. Optimized PCF download uses the official Godot Release template, signed with the same preview key. Restore with Precomp v0.4.7 (precomp -r postgres-game-release.pcf) and install postgres-game-release.apk. The regular APK and 7z still use the Debug template. Both builds retain the same package identity and version code. SHA256SUMS.txt verifies all three downloads. Restored Release APK SHA-256: $restored_sha. Uses the persistent preview signing key; updates preserve app data. Uninstall once only if migrating from an older differently signed CI build. Source commit: $GITHUB_SHA"
