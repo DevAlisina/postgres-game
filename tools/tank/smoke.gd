@@ -17,10 +17,27 @@ func verify() -> void:
 	assert(w.atmosphere.light_budget==0 and not w.atmosphere.sun.shadow_enabled)
 	debug.settings.select_profile("high")
 	debug.settings.apply(w)
-	assert(w.atmosphere.light_budget==8 and w.atmosphere.sun.shadow_enabled)
+	assert(w.atmosphere.light_budget==4 and w.atmosphere.sun.shadow_enabled and w.landscape.optimized)
 	assert(w.atmosphere.env.fog_density < debug.settings.values.fog_density)
 	debug.settings.select_profile("medium")
 	debug.settings.apply(w)
+	assert(debug.settings.current_profile()=="medium" and is_equal_approx(root.scaling_3d_scale,0.9))
+	assert(w.atmosphere.light_budget==2)
+	# Saved presets remain portable between the two map types; custom settings stay custom.
+	var settings_class = preload("res://game/debug/render_settings.gd")
+	var shared = settings_class.new()
+	shared.config_path = "user://tank-preset-test.cfg"
+	shared.select_profile("medium")
+	shared.save()
+	var tank_config = settings_class.new()
+	tank_config.config_path = shared.config_path
+	tank_config.tank_mode = true
+	tank_config.load_saved()
+	assert(tank_config.current_profile()=="medium" and is_equal_approx(tank_config.values.scale,0.9))
+	tank_config.save()
+	shared.load_saved()
+	assert(shared.current_profile()=="medium" and shared.values.scale==1.0)
+	DirAccess.remove_absolute(shared.config_path)
 	# Production bake is a linear data atlas (not a color-corrected albedo).
 	var lighting: Texture2D = w.landscape.BakedLighting
 	var baked: Image = lighting.get_image()
@@ -107,6 +124,42 @@ func verify() -> void:
 				textures[tex.resource_path]=true
 	assert(textures.size()==8 and batches>52 and placements==5735)
 	print("PASS: eight nonempty original Pages textures, vertex colors, all 5735 placements and spatial foliage bounds")
+	# Source geometry must still be available, and a far view must reduce actual
+	# submitted cards/placements; nearest batches must retain full detail.
+	w.landscape.update_detail(Vector3(0,3,0))
+	var reduced_cards := 0
+	var full_foliage_indices := 0
+	var active_foliage_indices := 0
+	var reduced_instances := 0
+	var near_batches := 0
+	for node in w.landscape.foliage:
+		var mm: MultiMesh = node.multimesh
+		var detail: Array = node.get_meta("detail_meshes")
+		var tier: int = node.get_meta("detail_tier")
+		var kind: int = node.get_meta("plant_kind")
+		var source_indices: PackedInt32Array = detail[0].surface_get_arrays(0)[Mesh.ARRAY_INDEX]
+		var selected_indices: PackedInt32Array = mm.mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
+		full_foliage_indices+=source_indices.size()*mm.instance_count
+		active_foliage_indices+=selected_indices.size()*mm.visible_instance_count
+		if tier>0:
+			var full_indices: PackedInt32Array = detail[0].surface_get_arrays(0)[Mesh.ARRAY_INDEX]
+			var reduced_indices: PackedInt32Array = mm.mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
+			assert(reduced_indices.size()<full_indices.size())
+			reduced_cards+=1
+		if mm.visible_instance_count<mm.instance_count: reduced_instances+=1
+		var bounds := mm.custom_aabb
+		if bounds.position.x<=0 and bounds.end.x>=0 and bounds.position.z<=0 and bounds.end.z>=0:
+			assert(tier==0 and mm.visible_instance_count==mm.instance_count)
+			near_batches+=1
+		if kind in [1,3,5,7,8,9,10]:
+			assert(detail[0]!=detail[1] and detail[1]!=detail[2])
+		assert(node.material_override.get_shader_parameter("vertex_bake")==true)
+	assert(reduced_cards>0 and reduced_instances>0 and near_batches>0)
+	assert(active_foliage_indices<full_foliage_indices)
+	w.landscape.set_foliage_lod_enabled(false)
+	for node in w.landscape.foliage:
+		assert(node.get_meta("detail_tier")==0 and node.multimesh.visible_instance_count==node.multimesh.instance_count)
+	print("PASS: near vegetation preserved; reduced distant card batches ",reduced_cards,", thinned batches ",reduced_instances,"; foliage triangle budget ",active_foliage_indices/3," / ",full_foliage_indices/3)
 	var triangle_count := 0
 	for node in w.landscape.render_nodes:
 		var geometry: Mesh = node.multimesh.mesh if node is MultiMeshInstance3D else node.mesh
@@ -116,6 +169,7 @@ func verify() -> void:
 			var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 			triangle_count += (indices.size() if not indices.is_empty() else arrays[Mesh.ARRAY_VERTEX].size())/3*instances
 	assert(triangle_count==409386)
+	w.landscape.set_foliage_lod_enabled(true)
 	var tank_surfaces := 0
 	for node in w.local.model.find_children("*","GeometryInstance3D",true,false):
 		var geometry: Mesh = node.multimesh.mesh if node is MultiMeshInstance3D else node.mesh

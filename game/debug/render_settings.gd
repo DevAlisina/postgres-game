@@ -19,23 +19,43 @@ const PROFILES := {
 	"high": {"character_fast_lighting":true,"character_quality":2,"occlusion":true,"lod_threshold":1.0,"backface":true,"scale":1.0,"msaa":2,"post_aa":0,"shadows":1,"glow":true,"normal_detail":true,"reflection_quality":3,"dynamic_lights":8},
 	"ultra": {"character_fast_lighting":true,"character_quality":2,"occlusion":true,"lod_threshold":0.5,"backface":true,"scale":1.0,"msaa":3,"post_aa":0,"shadows":2,"glow":true,"normal_detail":true,"reflection_quality":3,"dynamic_lights":16},
 }
+# Same named presets and saved preferences; the wide outdoor map uses
+# different raster budgets. Store canonical preset values for portability.
+const TANK_OVERRIDES := {
+	"potato": {"scale":0.5,"lod_threshold":4.0},
+	"low": {"scale":0.67,"lod_threshold":2.5},
+	"medium": {"scale":0.9,"msaa":1,"lod_threshold":2.5,"dynamic_lights":2},
+	"high": {"scale":1.0,"msaa":1,"lod_threshold":1.5,"dynamic_lights":4},
+	"ultra": {"scale":1.0,"msaa":2,"lod_threshold":0.5,"dynamic_lights":8},
+}
+var tank_mode := false
 var values := DEFAULTS.duplicate()
+
+func profile_values(profile: String) -> Dictionary:
+	var result: Dictionary = PROFILES[profile].duplicate()
+	if tank_mode: result.merge(TANK_OVERRIDES[profile],true)
+	return result
+
+func reset_defaults() -> void:
+	values = DEFAULTS.duplicate()
+	if tank_mode: select_profile("medium")
+
+func matches_profile(profile: Dictionary) -> bool:
+	for key in profile:
+		if values[key] != profile[key]: return false
+	return true
 
 func select_profile(profile: String) -> void:
 	if not PROFILES.has(profile):
 		return
 	# A preset controls graphics, not debug overlay, VSync or FPS preferences.
-	for key in PROFILES[profile]:
-		values[key] = PROFILES[profile][key]
+	var preset := profile_values(profile)
+	for key in preset:
+		values[key] = preset[key]
 
 func current_profile() -> String:
 	for profile in PROFILES:
-		var matches := true
-		for key in PROFILES[profile]:
-			if values[key] != PROFILES[profile][key]:
-				matches = false
-				break
-		if matches:
+		if matches_profile(profile_values(profile)):
 			return profile
 	return "custom"
 var config_path := "user://debug_settings-test.cfg" if DisplayServer.get_name() == "headless" else PATH
@@ -69,10 +89,26 @@ func load_saved() -> void:
 		if not values[key] in allowed:
 			values[key] = DEFAULTS[key]
 
+	# Migrate old shared presets automatically, but keep custom values intact.
+	if tank_mode:
+		var stored_profile: String = str(file.get_value("render", "preset", ""))
+		if PROFILES.has(stored_profile) and matches_profile(PROFILES[stored_profile]):
+			select_profile(stored_profile)
+		else:
+			for profile in PROFILES:
+				if matches_profile(PROFILES[profile]):
+					select_profile(profile)
+					break
+
 func save() -> void:
 	var file := ConfigFile.new()
-	for key in values:
-		file.set_value("render", key, values[key])
+	var saved := values.duplicate()
+	var preset := current_profile()
+	if tank_mode and PROFILES.has(preset):
+		saved.merge(PROFILES[preset],true)
+	for key in saved:
+		file.set_value("render", key, saved[key])
+	file.set_value("render","preset",preset)
 	if file.save(config_path) != OK:
 		push_warning("Debug settings could not be saved")
 

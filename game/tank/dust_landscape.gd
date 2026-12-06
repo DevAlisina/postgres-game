@@ -15,6 +15,9 @@ var lod_factor := 1.5
 var optimized := true
 var safe_cull := true
 var baked_field_enabled := true
+var foliage_lod_enabled := true
+var foliage_meshes := {}
+var detail_center := Vector3.ZERO
 var generated_lod_surfaces := 0
 
 func mesh_with_lods(source: Mesh) -> ArrayMesh:
@@ -45,6 +48,36 @@ func _ready() -> void:
 	add_child(occluders)
 	create_terrain_occluder()
 
+# Preserve the first two / one of each three intersecting leaf cards.
+# Keep the full source vertex buffer and its material; only the index buffer
+# changes. Rotating the kept plane per cluster retains the canopy silhouette.
+func card_lods(source: Mesh) -> Array[Mesh]:
+	if foliage_meshes.has(source): return foliage_meshes[source]
+	var levels: Array[Mesh] = [source,source,source]
+	var arrays := source.surface_get_arrays(0)
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	if indices.is_empty() or indices.size()%18!=0: return levels
+	for start in range(0,indices.size(),6):
+		var corners := {}
+		for i in range(6): corners[indices[start+i]]=true
+		if corners.size()!=4: return levels
+	for tier in [1,2]:
+		var reduced := PackedInt32Array()
+		for cluster in range(indices.size()/18):
+			var skip := cluster%3
+			for card in range(3):
+				if (tier==1 and card==skip) or (tier==2 and card!=skip): continue
+				var start := cluster*18+card*6
+				reduced.append_array(indices.slice(start,start+6))
+		var data := arrays.duplicate()
+		data[Mesh.ARRAY_INDEX] = reduced
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
+		mesh.surface_set_material(0,source.surface_get_material(0))
+		levels[tier] = mesh
+	foliage_meshes[source] = levels
+	return levels
+
 func split_foliage(original: MultiMeshInstance3D) -> void:
 	var values: PackedFloat32Array = original.get_meta("pages_placements")
 	var bins := {}
@@ -56,13 +89,23 @@ func split_foliage(original: MultiMeshInstance3D) -> void:
 		bins[cell]=data
 	var source := mesh_with_lods(original.multimesh.mesh)
 	var old_name := str(original.name)
+	var kind := int(old_name.get_slice("_",1))
+	var levels: Array[Mesh] = [source,source,source]
+	# LOD generation can reorder indices; build card reductions from the
+	# original packed mesh whose card groups are intact.
+	if kind in [1,3,5,7,8,9,10]:
+		levels = card_lods(original.multimesh.mesh).duplicate()
+		levels[0] = source
 	for cell in bins:
 		var data: PackedFloat32Array = bins[cell]
 		var count := data.size()/13
 		var node := MultiMeshInstance3D.new()
 		node.name = "%s_%s_%s" % [old_name,cell.x,cell.y]
 		node.set_meta("pages_placements",data)
-		node.set_meta("grass",old_name.begins_with("plant_11"))
+		node.set_meta("grass",kind==11)
+		node.set_meta("plant_kind",kind)
+		node.set_meta("detail_meshes",levels)
+		node.set_meta("detail_tier",0)
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
@@ -163,9 +206,10 @@ func create_terrain_occluder() -> void:
 	node.transform = ground.transform
 	occluders.add_child(node)
 
-func fast_material(original: StandardMaterial3D, cull: bool) -> ShaderMaterial:
+func fast_material(original: StandardMaterial3D, cull: bool, vertex_bake: bool = false, ground_bake: bool = false) -> ShaderMaterial:
 	var cache := culled_materials if cull else fast_materials
-	if cache.has(original): return cache[original]
+	var cache_key := "%d:%d:%d" % [original.get_instance_id(),int(vertex_bake),int(ground_bake)]
+	if cache.has(cache_key): return cache[cache_key]
 	var key := Vector2i(int(cull),original.transparency)
 	if not shaders.has(key):
 		var shader := Shader.new()
@@ -181,17 +225,19 @@ func fast_material(original: StandardMaterial3D, cull: bool) -> ShaderMaterial:
 	mat.set_shader_parameter("base_color",original.albedo_color)
 	mat.set_shader_parameter("baked_lighting", BakedLighting)
 	mat.set_shader_parameter("bake_enabled",baked_field_enabled)
+	mat.set_shader_parameter("vertex_bake",vertex_bake)
+	mat.set_shader_parameter("ground_bake",ground_bake)
 	mat.set_shader_parameter("foliage", original.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR)
 	mat.set_shader_parameter("roughness", original.roughness)
 	mat.set_shader_parameter("metalness", original.metallic)
 	mat.set_shader_parameter("uv_scale",Vector2(original.uv1_scale.x,original.uv1_scale.y))
 	mat.set_shader_parameter("vertex_color",original.vertex_color_use_as_albedo)
-	cache[original] = mat
+	cache[cache_key] = mat
 	return mat
 
 func apply_quality(values: Dictionary, force_standard := false) -> void:
 	lod_factor = values.lod_threshold
-	optimized = values.shadows==0 and not force_standard
+	optimized = not force_standard
 	safe_cull = values.backface
 	get_viewport().mesh_lod_threshold = lod_factor
 	get_viewport().use_occlusion_culling = values.occlusion
@@ -205,29 +251,56 @@ func apply_quality(values: Dictionary, force_standard := false) -> void:
 		var cull := safe_cull and original.cull_mode==BaseMaterial3D.CULL_BACK
 		var mat: Material = original
 		if optimized and original.transparency in [BaseMaterial3D.TRANSPARENCY_DISABLED,BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR]:
-			mat = fast_material(original,cull)
+			# Terrain and conforming roads already lie on the first layer;
+			# avoid unnecessary interpolated height samples per pixel.
+			var ground_bake := n is MeshInstance3D and str(n.name).begins_with("land_") and int(str(n.name).get_slice("_",1)) in range(1,21)
+			mat = fast_material(original,cull,n is MultiMeshInstance3D,ground_bake)
 			mat.set_shader_parameter("ambient_energy",values.ambient)
 			mat.set_shader_parameter("normal_detail",values.normal_detail)
 			mat.set_shader_parameter("spill_strength",values.emissive_spill)
 		n.material_override = mat
-		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if values.shadows>0 and n.name != &"land_00" and (n is MeshInstance3D or values.shadows==2) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if values.shadows>0 and n.name != &"land_00" and (n is MeshInstance3D) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		n.lod_bias = 1.0
+	update_detail(detail_center)
 
 func set_baked_field_enabled(enabled: bool) -> void:
 	baked_field_enabled = enabled
 	for mat in fast_materials.values() + culled_materials.values():
 		mat.set_shader_parameter("bake_enabled",enabled)
 
+func set_foliage_lod_enabled(enabled: bool) -> void:
+	foliage_lod_enabled = enabled
+	update_detail(detail_center)
+
 func update_detail(center: Vector3) -> void:
+	detail_center = center
 	for node in foliage:
 		var mm := node.multimesh
-		if not node.get_meta("grass"): continue
-		var distance := mm.custom_aabb.get_center().distance_to(center)
-		# Keep all nearby grass and all placements in the source. Only thin
-		# distant grass; trees, obstacles and collision are never removed.
+		var bounds := mm.custom_aabb
+		# Measure the nearest edge, never the center of a 60m batch. Nearby
+		# plants remain full even when the camera crosses a spatial cell.
+		var nearest := center.clamp(bounds.position,bounds.end)
+		var distance := Vector2(center.x-nearest.x,center.z-nearest.z).length()
+		var kind: int = node.get_meta("plant_kind")
+		var tier := 0
 		var fraction := 1.0
-		if lod_factor>0.0:
-			var near := 100.0/maxf(1.0,lod_factor)
-			fraction = lerpf(1.0,0.12,smoothstep(near,near+70.0,distance))
+		if foliage_lod_enabled and lod_factor>0.0:
+			var strength := maxf(1.0,lod_factor)
+			if kind in [1,3,5,7,8,9,10]:
+				var near := 50.0/strength
+				var far := 120.0/strength
+				var previous: int = node.get_meta("detail_tier")
+				# Hysteresis at thresholds avoids toggling while moving.
+				tier = 2 if distance>far+(4.0 if previous<2 else -4.0) else (1 if distance>near+(4.0 if previous==0 else -4.0) else 0)
+			if kind==11:
+				var near := 42.0/strength
+				fraction = lerpf(1.0,0.035,smoothstep(near,near+55.0,distance))
+			elif kind in [8,9,10]:
+				var near := 60.0/strength
+				fraction = lerpf(1.0,0.28,smoothstep(near,near+75.0,distance))
+		if tier!=int(node.get_meta("detail_tier")):
+			var levels: Array = node.get_meta("detail_meshes")
+			mm.mesh = levels[tier]
+			node.set_meta("detail_tier",tier)
 		var count := maxi(1,ceili(mm.instance_count*fraction))
 		if mm.visible_instance_count!=count: mm.visible_instance_count = count

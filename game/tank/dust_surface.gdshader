@@ -9,6 +9,8 @@ uniform vec4 base_color : source_color = vec4(1.0);
 uniform vec2 uv_scale = vec2(1.0);
 uniform bool vertex_color = true;
 uniform bool foliage = false;
+uniform bool vertex_bake = false;
+uniform bool ground_bake = false;
 uniform bool normal_detail = true;
 uniform bool bake_enabled = true;
 uniform float ambient_energy = 0.55;
@@ -17,13 +19,14 @@ uniform float metalness = 0.0;
 uniform float spill_strength = 1.0;
 varying vec3 world_position;
 varying vec2 geometry_light;
+varying vec4 vertex_light;
 const vec3 SUN = vec3(-0.73,0.375,0.57);
 
 vec4 sample_layer(vec2 uv, float layer) {
 	// 4x2 atlas: 512 content pixels and two guard pixels per edge.
 	vec2 cell = vec2(mod(layer,4.0),floor(layer/4.0));
 	vec2 pixel = cell*516.0 + vec2(2.5) + clamp(uv,vec2(0.0),vec2(1.0))*511.0;
-	return texture(baked_lighting,pixel/vec2(2064.0,1032.0));
+	return textureLod(baked_lighting,pixel/vec2(2064.0,1032.0),0.0);
 }
 
 vec4 static_light(vec3 position) {
@@ -32,7 +35,7 @@ vec4 static_light(vec3 position) {
 	float height = ground.b*16.0-4.0;
 	float slice = clamp((position.y-height-0.25)/2.5,0.0,7.0);
 	vec4 light = ground;
-	if (slice > 0.01) {
+	if (!ground_bake && slice > 0.01) {
 		float layer = floor(slice);
 		vec4 lower = layer < 0.5 ? ground : sample_layer(uv,layer);
 		vec4 upper = sample_layer(uv,min(layer+1.0,7.0));
@@ -53,13 +56,16 @@ void vertex() {
 		diffuse = 0.28+0.72*smoothstep(0.0,1.0,abs(facing));
 	}
 	geometry_light = vec2(diffuse,n.y*0.5+0.5);
+	vertex_light = vec4(1.0,1.0,0.0,0.5);
+	if (vertex_bake && bake_enabled) { vertex_light = static_light(world_position); }
 }
 
 void fragment() {
 	vec4 tex = texture(albedo_texture,UV*uv_scale)*base_color;
 	vec3 base = tex.rgb*(vertex_color ? COLOR.rgb : vec3(1.0));
 	float diffuse = geometry_light.x;
-	vec4 baked = bake_enabled ? static_light(world_position) : vec4(1.0,1.0,0.0,0.5);
+	vec4 baked = vertex_light;
+	if (bake_enabled && !vertex_bake) { baked = static_light(world_position); }
 	float sky = mix(0.44,1.0,baked.g);
 	float upward = geometry_light.y;
 	vec3 ambient = mix(vec3(0.89,0.82,0.66),vec3(0.70,0.85,1.0),upward);

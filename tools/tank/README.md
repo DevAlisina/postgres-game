@@ -17,7 +17,7 @@ Tests: `godot --headless --path . --script tools/tank/smoke.gd` and `bash tools/
 
 ## Static lighting bake
 
-Dust Basin's optimized presets sample a fixed, world-space 4×2 light-field atlas (512×512 per layer). RGB stores direct sunshine visibility, four-direction sky visibility (approximate AO/bounce), and terrain height; alpha stores the warm/cool street-light spill. The eight layers cover ground through roof height. The actual opaque triangles preserve window openings. Foliage uses translucent canopy proxies rather than opaque leaf cards. Three solar directions and spatial filtering soften penumbrae. This is an approximate CPU bake, not a path-traced GI or specular reflection bake; tanks and water keep their dynamic lighting. High/Ultra retain the standard dynamic material path when real-time shadows are enabled.
+Dust Basin's optimized presets sample a fixed, world-space 4×2 light-field atlas (512×512 per layer). RGB stores direct sunshine visibility, four-direction sky visibility (approximate AO/bounce), and terrain height; alpha stores the warm/cool street-light spill. The eight layers cover ground through roof height. The actual opaque triangles preserve window openings. Foliage uses translucent canopy proxies rather than opaque leaf cards. Three solar directions and spatial filtering soften penumbrae. This is an approximate CPU bake, not a path-traced GI or specular reflection bake; tanks and water keep their dynamic lighting. High/Ultra retain the baked static material path; standard dynamic materials remain available through the benchmark.
 
 Regenerate after changing the packed scene or the sun direction:
 
@@ -29,3 +29,28 @@ godot --headless --editor --path . --import
 ```
 
 The generated atlas is committed, so Android CI does not need Python rendering dependencies. Keep its import lossless, without mipmapping or alpha premultiplication. The benchmark includes a baked-field-off comparison for optimized profiles.
+
+## Outdoor rendering budget
+
+The shared preset names are retained, with terrain-specific raster budgets:
+Potato 50% / no MSAA, Low 67% / no MSAA, Medium 90% / 2x MSAA,
+High 100% / 2x MSAA, Ultra 100% / 4x MSAA. Infantry preset values
+are unchanged; selecting a named preset stores its shared canonical
+configuration so switching map types does not silently change it.
+Custom values remain editable.
+
+All five presets retain the static light field. Ground and conforming roads
+use only its ground layer; vegetation samples the layered field in the vertex
+shader. Higher presets may cast real-time shadows on dynamic receivers, but
+foliage does not submit an extra shadow pass, since its static shadows are
+baked. The standard environment lighting benchmark is still available.
+
+Vegetation retains all source placements. Nearby batches use the original
+mesh. Distant leaf-card clusters keep two or one of the three intersecting
+cards (validated complete quads, no arbitrary triangle deletion). Grass and
+shrubs thin with distance; nearest AABB edge protects near detail and
+hysteresis reduces card LOD switching. No collision or navigation changes.
+The benchmark compares full foliage detail, disabled baking, disabled MSAA,
+75% scale and repeated baseline for thermal drift; each stage records its
+actual render scale and AA. These are headless-tested changes; measure on
+the target GPU to verify frame time and inspect vegetation in motion.
