@@ -2,6 +2,7 @@ extends Control
 const Flow = preload("res://game/ui/game_flow.gd")
 const Discovery = preload("res://game/match/lan_discovery.gd")
 const MenuTheme = preload("res://game/ui/menu_theme.gd")
+const RendererPreference = preload("res://game/debug/renderer_preference.gd")
 const Model = preload("res://game/character/explorer_medium.glb")
 var discovery := Discovery.new()
 var content: VBoxContainer
@@ -206,7 +207,7 @@ func show_main() -> void:
 	content.add_child(MenuTheme.button("Single player", func(): show_maps("offline"), true))
 	content.add_child(MenuTheme.button("Join multiplayer", show_join))
 	content.add_child(MenuTheme.button("Create multiplayer", func(): show_maps("host")))
-	content.add_child(MenuTheme.button("Settings", func(): start("settings", Flow.MAPS[0].id)))
+	content.add_child(MenuTheme.button("Settings", show_settings))
 	if not Flow.message.is_empty():
 		status = Label.new()
 		status.text = Flow.message
@@ -214,6 +215,19 @@ func show_main() -> void:
 		status.modulate = Color("#ffb6a5")
 		content.add_child(status)
 		Flow.message = ""
+	spacer()
+
+func show_settings() -> void:
+	if not OS.has_feature("android"):
+		start("settings", Flow.MAPS[0].id)
+		return
+	reset_view("settings")
+	spacer()
+	heading("Settings", "RENDERER")
+	RendererPreference.build_controls(content)
+	content.add_child(MenuTheme.button("Graphics & controls", func(): start("settings", Flow.MAPS[0].id)))
+	content.add_child(MenuTheme.button("Quit app (reopen to apply renderer)", func(): get_tree().quit()))
+	content.add_child(MenuTheme.button("Back", show_main))
 	spacer()
 
 func show_maps(mode: String, game_type := "infantry") -> void:

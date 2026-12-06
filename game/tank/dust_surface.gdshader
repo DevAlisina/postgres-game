@@ -20,6 +20,7 @@ uniform float spill_strength = 1.0;
 varying vec3 world_position;
 varying vec2 geometry_light;
 varying vec4 vertex_light;
+varying vec3 foliage_light;
 const vec3 SUN = vec3(-0.73,0.375,0.57);
 
 vec4 sample_layer(vec2 uv, float layer) {
@@ -46,6 +47,19 @@ vec4 static_light(vec3 position) {
 	return mix(light,vec4(1.0,1.0,0.0,0.5),edge);
 }
 
+vec3 diffuse_light(vec4 baked, float diffuse, float upward) {
+	float sky = mix(0.44,1.0,baked.g);
+
+	vec3 ambient = mix(vec3(0.89,0.82,0.66),vec3(0.70,0.85,1.0),upward);
+	ambient *= (0.24+ambient_energy*0.85)*sky;
+	// Warm sun, cool sky, subtle ground bounce; retain natural greens.
+	vec3 direct = vec3(1.0,0.85,0.67)*diffuse*baked.r*1.05;
+	vec3 bounce = vec3(0.16,0.19,0.12)*(1.0-upward)*mix(0.55,1.0,sky);
+	float spill = (baked.a-0.5)*2.0*spill_strength;
+	vec3 lamps = max(spill,0.0)*vec3(0.36,0.18,0.07)+max(-spill,0.0)*vec3(0.08,0.25,0.34);
+	return ambient+direct+bounce+lamps;
+}
+
 void vertex() {
 	vec3 n = normalize(MODEL_NORMAL_MATRIX*NORMAL);
 	world_position = (MODEL_MATRIX*vec4(VERTEX,1.0)).xyz+n*0.22;
@@ -58,6 +72,8 @@ void vertex() {
 	geometry_light = vec2(diffuse,n.y*0.5+0.5);
 	vertex_light = vec4(1.0,1.0,0.0,0.5);
 	if (vertex_bake && bake_enabled) { vertex_light = static_light(world_position); }
+	foliage_light = vec3(1.0);
+	if (foliage) { foliage_light = diffuse_light(vertex_light,diffuse,geometry_light.y); }
 }
 
 void fragment() {
@@ -66,15 +82,7 @@ void fragment() {
 	float diffuse = geometry_light.x;
 	vec4 baked = vertex_light;
 	if (bake_enabled && !vertex_bake) { baked = static_light(world_position); }
-	float sky = mix(0.44,1.0,baked.g);
-	float upward = geometry_light.y;
-	vec3 ambient = mix(vec3(0.89,0.82,0.66),vec3(0.70,0.85,1.0),upward);
-	ambient *= (0.24+ambient_energy*0.85)*sky;
-	// Warm sun, cool sky, subtle ground bounce; retain natural greens.
-	vec3 direct = vec3(1.0,0.85,0.67)*diffuse*baked.r*1.05;
-	vec3 bounce = vec3(0.16,0.19,0.12)*(1.0-upward)*mix(0.55,1.0,sky);
-	float spill = (baked.a-0.5)*2.0*spill_strength;
-	vec3 lamps = max(spill,0.0)*vec3(0.36,0.18,0.07)+max(-spill,0.0)*vec3(0.08,0.25,0.34);
+	vec3 light = foliage ? foliage_light : diffuse_light(baked,diffuse,geometry_light.y);
 	float luma = dot(base,vec3(0.2126,0.7152,0.0722));
 	base = max(mix(vec3(luma),base,vertex_color ? 1.16 : 1.065),vec3(0.0));
 	vec3 highlight = vec3(0.0);
@@ -84,5 +92,5 @@ void fragment() {
 		float spec = pow(max(dot(normalize(NORMAL),half_vector),0.0),mix(8.0,48.0,gloss));
 		highlight = mix(vec3(1.0,0.88,0.72),base,metalness)*spec*baked.r*(0.018+gloss*0.14);
 	}
-	ALBEDO = base*(ambient+direct+bounce+lamps)+highlight;
+	ALBEDO = base*light+highlight;
 }

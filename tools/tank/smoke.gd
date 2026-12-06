@@ -21,7 +21,7 @@ func verify() -> void:
 	assert(w.atmosphere.env.fog_density < debug.settings.values.fog_density)
 	debug.settings.select_profile("medium")
 	debug.settings.apply(w)
-	assert(debug.settings.current_profile()=="medium" and is_equal_approx(root.scaling_3d_scale,0.9))
+	assert(debug.settings.current_profile()=="medium" and is_equal_approx(root.scaling_3d_scale,0.85))
 	assert(w.atmosphere.light_budget==2)
 	# Saved presets remain portable between the two map types; custom settings stay custom.
 	var settings_class = preload("res://game/debug/render_settings.gd")
@@ -33,7 +33,7 @@ func verify() -> void:
 	tank_config.config_path = shared.config_path
 	tank_config.tank_mode = true
 	tank_config.load_saved()
-	assert(tank_config.current_profile()=="medium" and is_equal_approx(tank_config.values.scale,0.9))
+	assert(tank_config.current_profile()=="medium" and is_equal_approx(tank_config.values.scale,0.85))
 	tank_config.save()
 	shared.load_saved()
 	assert(shared.current_profile()=="medium" and shared.values.scale==1.0)
@@ -132,6 +132,8 @@ func verify() -> void:
 	var active_foliage_indices := 0
 	var reduced_instances := 0
 	var near_batches := 0
+	var checked_card_meshes := {}
+	var zero_grass_batches := 0
 	for node in w.landscape.foliage:
 		var mm: MultiMesh = node.multimesh
 		var detail: Array = node.get_meta("detail_meshes")
@@ -151,14 +153,23 @@ func verify() -> void:
 		if bounds.position.x<=0 and bounds.end.x>=0 and bounds.position.z<=0 and bounds.end.z>=0:
 			assert(tier==0 and mm.visible_instance_count==mm.instance_count)
 			near_batches+=1
-		if kind in [1,3,5,7,8,9,10]:
+		if kind in [1,3,5,7]:
 			assert(detail[0]!=detail[1] and detail[1]!=detail[2])
+			if not checked_card_meshes.has(kind):
+				checked_card_meshes[kind]=true
+				for i in [1,2]:
+					var reduced := ImporterMesh.from_mesh(detail[i])
+					assert(reduced.get_surface_lod_count(0)>0, "Reduced trees must retain native index LODs")
+		elif kind in [8,9,10]:
+			assert(detail[0]==detail[1] and detail[1]==detail[2])
+		if kind==11 and mm.visible_instance_count==0: zero_grass_batches+=1
 		assert(node.material_override.get_shader_parameter("vertex_bake")==true)
-	assert(reduced_cards>0 and reduced_instances>0 and near_batches>0)
+	assert(reduced_cards>0 and reduced_instances>0 and near_batches>0 and zero_grass_batches>0)
+	assert(checked_card_meshes.size()==4)
 	assert(active_foliage_indices<full_foliage_indices)
 	w.landscape.set_foliage_lod_enabled(false)
 	for node in w.landscape.foliage:
-		assert(node.get_meta("detail_tier")==0 and node.multimesh.visible_instance_count==node.multimesh.instance_count)
+		assert(node.get_meta("detail_tier")==0 and node.multimesh.visible_instance_count==node.multimesh.instance_count and is_equal_approx(node.lod_bias,1.0))
 	print("PASS: near vegetation preserved; reduced distant card batches ",reduced_cards,", thinned batches ",reduced_instances,"; foliage triangle budget ",active_foliage_indices/3," / ",full_foliage_indices/3)
 	var triangle_count := 0
 	for node in w.landscape.render_nodes:

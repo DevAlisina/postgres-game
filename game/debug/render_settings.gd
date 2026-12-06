@@ -23,8 +23,8 @@ const PROFILES := {
 # different raster budgets. Store canonical preset values for portability.
 const TANK_OVERRIDES := {
 	"potato": {"scale":0.5,"lod_threshold":4.0},
-	"low": {"scale":0.67,"lod_threshold":2.5},
-	"medium": {"scale":0.9,"msaa":1,"lod_threshold":2.5,"dynamic_lights":2},
+	"low": {"scale":0.67,"lod_threshold":2.5,"glow":false},
+	"medium": {"scale":0.85,"msaa":1,"lod_threshold":2.5,"dynamic_lights":2},
 	"high": {"scale":1.0,"msaa":1,"lod_threshold":1.5,"dynamic_lights":4},
 	"ultra": {"scale":1.0,"msaa":2,"lod_threshold":0.5,"dynamic_lights":8},
 }

@@ -15,7 +15,7 @@ const CITY_LAYER := 2
 const DYNAMIC_LAYER := 1
 
 func _enter_tree() -> void:
-	# Mobile is the production renderer on desktop and Android.
+	# Both Android renderers share the same map and graphics settings.
 	# Keep device-specific performance limits separate from the visual scene.
 	if OS.has_feature("android"):
 		apply_android_render_profile()
@@ -41,7 +41,7 @@ func apply_android_render_profile() -> void:
 	var viewport := get_viewport()
 	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	viewport.scaling_3d_scale = 1.0
-	print("Android Mobile profile: ", RenderingServer.get_current_rendering_method(),
+	print("Android rendering profile: ", RenderingServer.get_current_rendering_method(),
 		" / ", RenderingServer.get_video_adapter_name(), " / ",
 		RenderingServer.get_video_adapter_api_version())
 

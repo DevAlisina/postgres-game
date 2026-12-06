@@ -74,7 +74,10 @@ func card_lods(source: Mesh) -> Array[Mesh]:
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
 		mesh.surface_set_material(0,source.surface_get_material(0))
-		levels[tier] = mesh
+		# The full mesh already has Godot's screen-space index LODs.
+		# Generate them here too: otherwise a reduced card mesh can submit
+		# MORE triangles than the full mesh at the same distance.
+		levels[tier] = mesh_with_lods(mesh)
 	foliage_meshes[source] = levels
 	return levels
 
@@ -93,7 +96,7 @@ func split_foliage(original: MultiMeshInstance3D) -> void:
 	var levels: Array[Mesh] = [source,source,source]
 	# LOD generation can reorder indices; build card reductions from the
 	# original packed mesh whose card groups are intact.
-	if kind in [1,3,5,7,8,9,10]:
+	if kind in [1,3,5,7]:
 		levels = card_lods(original.multimesh.mesh).duplicate()
 		levels[0] = source
 	for cell in bins:
@@ -285,8 +288,8 @@ func update_detail(center: Vector3) -> void:
 		var tier := 0
 		var fraction := 1.0
 		if foliage_lod_enabled and lod_factor>0.0:
-			var strength := maxf(1.0,lod_factor)
-			if kind in [1,3,5,7,8,9,10]:
+			var strength := maxf(0.5,lod_factor)
+			if kind in [1,3,5,7]:
 				var near := 50.0/strength
 				var far := 120.0/strength
 				var previous: int = node.get_meta("detail_tier")
@@ -294,13 +297,22 @@ func update_detail(center: Vector3) -> void:
 				tier = 2 if distance>far+(4.0 if previous<2 else -4.0) else (1 if distance>near+(4.0 if previous==0 else -4.0) else 0)
 			if kind==11:
 				var near := 42.0/strength
-				fraction = lerpf(1.0,0.035,smoothstep(near,near+55.0,distance))
+				fraction = lerpf(1.0,0.0,smoothstep(near,near+42.0,distance))
 			elif kind in [8,9,10]:
 				var near := 60.0/strength
-				fraction = lerpf(1.0,0.28,smoothstep(near,near+75.0,distance))
+				fraction = lerpf(1.0,0.18,smoothstep(near,near+60.0,distance))
 		if tier!=int(node.get_meta("detail_tier")):
 			var levels: Array = node.get_meta("detail_meshes")
 			mm.mesh = levels[tier]
 			node.set_meta("detail_tier",tier)
-		var count := maxi(1,ceili(mm.instance_count*fraction))
+		# A zero-instance grass batch does not submit distant subpixel cards.
+		# All source transforms remain available when the camera returns.
+		# Small bushes already have very cheap native LODs. Keep those meshes
+		# instead of replacing them with more expensive manual card tiers.
+		var bias := 1.0
+		if foliage_lod_enabled and lod_factor>0.0:
+			if tier>0: bias = 0.65 if tier==1 else 0.35
+			elif kind in [8,9,10,11] and fraction<1.0: bias = lerpf(0.45,1.0,fraction)
+		if not is_equal_approx(node.lod_bias,bias): node.lod_bias = bias
+		var count := clampi(ceili(mm.instance_count*fraction),0,mm.instance_count)
 		if mm.visible_instance_count!=count: mm.visible_instance_count = count

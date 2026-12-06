@@ -210,6 +210,8 @@ func build_menu() -> void:
 	export_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(export_status)
 	section("GRAPHICS PROFILE")
+	if OS.has_feature("android"):
+		preload("res://game/debug/renderer_preference.gd").build_controls(column)
 	for name in PROFILE_NAMES:
 		profile_control.add_item(name.capitalize())
 	profile_control.set_item_disabled(5, true)
@@ -416,7 +418,7 @@ func run_tank_benchmark() -> void:
 	benchmark_panel.hide()
 	panel.show()
 	var report := BenchmarkExport.save({"map":"dust_basin","profile":settings.current_profile(),
-		"device":OS.get_model_name(),"renderer":RenderingServer.get_current_rendering_method(),
+		"device":OS.get_model_name(),"renderer":RenderingServer.get_current_rendering_method(),"graphics_api":RenderingServer.get_video_adapter_api_version(),
 		"gpu":RenderingServer.get_video_adapter_name(),"resolution":str(vp.get_visible_rect().size),
 		"baked_field":original_bake and optimized,"foliage_lod":original_foliage,"render_scale":original_scale,"settings":settings.values.duplicate(),"results":results,
 		"cancelled":benchmark.cancel_requested}, "dust-basin-benchmark")

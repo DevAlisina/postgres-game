@@ -79,6 +79,12 @@ jobs:
           unzip -q "$template_dir/android_source.zip" -d android/build
           printf '%s' "${GODOT_VERSION}.stable" > android/.build_version
 
+      - name: Install and test Android renderer selection
+        run: |
+          python3 tools/android/install_renderer.py android/build
+          javac -d "$RUNNER_TEMP/renderer-test" tools/android/RendererPolicy.java tools/android/RendererPolicyTest.java
+          java -cp "$RUNNER_TEMP/renderer-test" com.godot.game.RendererPolicyTest
+
       - name: Configure fallback for rate-limited Maven dependency
         run: |
           mkdir -p "$HOME/.gradle/init.d"
@@ -119,6 +125,20 @@ jobs:
           if grep -Eq 'SCRIPT ERROR|Parse Error|Failed to load script' "$RUNNER_TEMP/godot-smoke.log"; then
             exit 1
           fi
+      - name: Render all maps with real Compatibility OpenGL
+        run: |
+          set -o pipefail
+          if ! command -v xvfb-run >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          fi
+          LIBGL_ALWAYS_SOFTWARE=1 XDG_DATA_HOME="$RUNNER_TEMP/compatibility-test" \
+            timeout 120s xvfb-run -a godot --path . --rendering-method gl_compatibility --rendering-driver opengl3 \
+            --audio-driver Dummy --resolution 960x540 --script tools/compatibility_smoke.gd 2>&1 | tee "$RUNNER_TEMP/compatibility.log"
+          grep -F 'PASS: all three maps rendered with Compatibility' "$RUNNER_TEMP/compatibility.log"
+          if grep -Eiq 'shader compilation failed|shader error|SCRIPT ERROR|Parse Error|Failed to load script' "$RUNNER_TEMP/compatibility.log"; then
+            exit 1
+          fi
       - name: Export and verify installable APK
         run: |
           mkdir -p build
@@ -150,7 +170,10 @@ jobs:
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/apk-signature.log")"
           test "$actual" = "$expected"
           manifest="$("$tools/aapt" dump badging build/postgres-game.apk)"
-          grep -Fx "sdkVersion:'29'" <<< "$manifest"
+          grep -Fx "sdkVersion:'24'" <<< "$manifest"
+          if grep -Eq "^uses-feature: name='android.hardware.vulkan.version'" <<< "$manifest"; then
+            echo "Vulkan must not be a required installation feature"; exit 1
+          fi
           grep -Fx "targetSdkVersion:'36'" <<< "$manifest"
           abis="$(unzip -Z1 build/postgres-game.apk | awk -F/ '$1 == "lib" && $3 ~ /\.so$/ {print $2}' | sort -u)"
           printf 'Packaged native ABIs: %s\n' "$abis"
@@ -182,4 +205,4 @@ jobs:
         run: |
           gh release create "android-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" build/postgres-game.apk build/postgres-game.7z build/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --prerelease --title "Android preview ${GITHUB_RUN_NUMBER}" \
-            --notes "Branch: $GITHUB_REF_NAME. Debug-signed ARM64 APK for Android 10+ (Vulkan). For a smaller download, extract postgres-game.7z and install the unchanged APK. SHA256SUMS.txt verifies both downloads. Uses the persistent preview signing key; updates preserve app data. Uninstall once only if migrating from an older differently signed CI build. Source commit: $GITHUB_SHA"
+            --notes "Branch: $GITHUB_REF_NAME. Debug-signed ARM64 APK for Android 7+ (OpenGL ES 3.0); Android 10+ with Vulkan 1.1 defaults to Mobile. For a smaller download, extract postgres-game.7z and install the unchanged APK. SHA256SUMS.txt verifies both downloads. Uses the persistent preview signing key; updates preserve app data. Uninstall once only if migrating from an older differently signed CI build. Source commit: $GITHUB_SHA"

@@ -84,6 +84,9 @@ static func publish_android(filename: String, payload: String) -> String:
 	var activity = runtime.getActivity()
 	if activity == null:
 		return "Android activity unavailable"
+	var version = JavaClassWrapper.wrap("android.os.Build$VERSION")
+	if version == null or int(version.SDK_INT) < 29:
+		return "Public Downloads requires Android 10+; use Save As or Copy JSON"
 	var resolver = activity.getContentResolver()
 	var downloads = JavaClassWrapper.wrap("android.provider.MediaStore$Downloads")
 	var content_values = JavaClassWrapper.wrap("android.content.ContentValues")
