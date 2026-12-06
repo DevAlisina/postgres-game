@@ -34,6 +34,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Restore and cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
       - uses: android-actions/setup-android@v3
         with:
           packages: ""
@@ -105,21 +110,34 @@ jobs:
           unzip -q "$template_dir/android_source.zip" -d android/build
           printf '%s' "${GODOT_VERSION}.stable" > android/.build_version
 
-      - name: Configure fallback for rate-limited Maven dependency
+      - name: Configure Maven Central mirror for Gradle
         run: |
           mkdir -p "$HOME/.gradle/init.d"
           cat > "$HOME/.gradle/init.d/postgres-maven.gradle" <<'GRADLE'
-          gradle.beforeProject { project ->
-              [project.buildscript.repositories, project.repositories].each { repositories ->
-                  repositories.maven {
-                      name = "ErrorProneCentralMirror"
-                      url = project.uri("https://maven-central.storage-download.googleapis.com/maven2/")
-                      content { includeModule("com.google.errorprone", "error_prone_annotations") }
-                  }
-                  def mirror = repositories.named("ErrorProneCentralMirror").get()
-                  repositories.remove(mirror)
-                  repositories.addFirst(mirror)
+          // Google Cloud's Maven Central mirror. Preserve Google Maven and
+          // Gradle Plugin Portal for artifacts that are not in Central.
+          def preferCentralMirror = { repositories ->
+              if (repositories.findByName("PostgresCentralMirror") != null) return
+              def mirror = repositories.maven {
+                  name = "PostgresCentralMirror"
+                  url = "https://maven-central.storage-download.googleapis.com/maven2/"
               }
+              repositories.remove(mirror)
+              repositories.addFirst(mirror)
+          }
+
+          // Plugin DSL dependencies (AGP, Kotlin and their transitives) resolve
+          // before project build scripts, so beforeProject alone is too late.
+          gradle.beforeSettings { settings ->
+              preferCentralMirror(settings.pluginManagement.repositories)
+          }
+          gradle.settingsEvaluated { settings ->
+              def repositories = settings.dependencyResolutionManagement.repositories
+              if (!repositories.isEmpty()) preferCentralMirror(repositories)
+          }
+          gradle.beforeProject { project ->
+              preferCentralMirror(project.buildscript.repositories)
+              preferCentralMirror(project.repositories)
           }
           GRADLE
 
