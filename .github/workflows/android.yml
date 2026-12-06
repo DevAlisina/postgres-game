@@ -5,6 +5,15 @@ on:
     branches:
       - '**'
   workflow_dispatch:
+    inputs:
+      apk_variant:
+        description: 'APK architecture (arm64 = ARM 64-bit only; universal = all four ABIs)'
+        required: true
+        type: choice
+        default: arm64
+        options:
+          - arm64
+          - universal
 
 permissions:
   contents: write
@@ -12,6 +21,7 @@ permissions:
 env:
   GODOT_VERSION: 4.7.2
   ANDROID_BUILD_TOOLS: 36.1.0
+  APK_VARIANT: ${{ github.event_name == 'workflow_dispatch' && inputs.apk_variant || 'arm64' }}
 
 jobs:
   build:
@@ -57,6 +67,22 @@ jobs:
             echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey"
             echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android"
           } >> "$GITHUB_ENV"
+
+      - name: Select APK architectures
+        run: |
+          case "$APK_VARIANT" in
+            arm64) extra=false ;;
+            universal) extra=true ;;
+            *) echo "::error::Unknown APK variant: $APK_VARIANT"; exit 1 ;;
+          esac
+          # Override only the runner's export preset, never the tracked source.
+          for abi in armeabi-v7a x86 x86_64; do
+            sed -i "s|^architectures/$abi=.*|architectures/$abi=$extra|" export_presets.cfg
+            grep -Fx "architectures/$abi=$extra" export_presets.cfg
+          done
+          sed -i 's|^architectures/arm64-v8a=.*|architectures/arm64-v8a=true|' export_presets.cfg
+          grep -Fx 'architectures/arm64-v8a=true' export_presets.cfg
+          echo "APK variant: $APK_VARIANT"
 
       - name: Install Android SDK packages
         run: |
@@ -177,7 +203,15 @@ jobs:
           grep -Fx "targetSdkVersion:'36'" <<< "$manifest"
           abis="$(unzip -Z1 build/postgres-game.apk | awk -F/ '$1 == "lib" && $3 ~ /\.so$/ {print $2}' | sort -u)"
           printf 'Packaged native ABIs: %s\n' "$abis"
-          test "$abis" = "arm64-v8a"
+          case "$APK_VARIANT" in
+            arm64) expected_abis="arm64-v8a" ;;
+            universal) expected_abis=$'arm64-v8a\narmeabi-v7a\nx86\nx86_64' ;;
+            *) exit 1 ;;
+          esac
+          test "$abis" = "$expected_abis"
+          for abi in $expected_abis; do
+            unzip -Z1 build/postgres-game.apk | grep -Fx "lib/$abi/libgodot_android.so"
+          done
 
       - name: Compress and verify signed APK
         run: |
@@ -204,5 +238,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "android-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" build/postgres-game.apk build/postgres-game.7z build/SHA256SUMS.txt \
-            --target "$GITHUB_SHA" --prerelease --title "Android preview ${GITHUB_RUN_NUMBER}" \
-            --notes "Branch: $GITHUB_REF_NAME. Debug-signed ARM64 APK for Android 7+ (OpenGL ES 3.0); Android 10+ with Vulkan 1.1 defaults to Mobile. For a smaller download, extract postgres-game.7z and install the unchanged APK. SHA256SUMS.txt verifies both downloads. Uses the persistent preview signing key; updates preserve app data. Uninstall once only if migrating from an older differently signed CI build. Source commit: $GITHUB_SHA"
+            --target "$GITHUB_SHA" --prerelease --title "Android preview ${GITHUB_RUN_NUMBER} ($APK_VARIANT)" \
+            --notes "Branch: $GITHUB_REF_NAME. Debug-signed $APK_VARIANT APK for Android 7+ (OpenGL ES 3.0); Android 10+ with Vulkan 1.1 defaults to Mobile. arm64 = ARM64 only; universal = ARM64, ARMv7, x86 and x86_64. For a smaller download, extract postgres-game.7z and install the unchanged APK. SHA256SUMS.txt verifies both downloads. Uses the persistent preview signing key; updates preserve app data. Uninstall once only if migrating from an older differently signed CI build. Source commit: $GITHUB_SHA"
