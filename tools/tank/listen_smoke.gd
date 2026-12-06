@@ -22,6 +22,8 @@ func verify() -> void:
 				if u.id>1: guest=u; break
 			if is_instance_valid(guest): break
 		assert(is_instance_valid(guest) and guest.number=="2" and guest.team==1)
+		w.set_counts(1,2)
+		assert(w.counts==[1,2])
 		w.round_phase="live"
 		w.round_left=100
 		var start: Vector3=guest.position
@@ -39,6 +41,9 @@ func verify() -> void:
 		for i in range(120):
 			if w.round_phase=="live": break
 			await physics_frame
+		assert(w.counts==[1,2])
+		w.set_counts(0,0)
+		assert(w.counts==[1,2])
 		var start: Vector3=w.local.position
 		w.hud.stick=Vector2(0,-1)
 		w.hud.fire_id=5

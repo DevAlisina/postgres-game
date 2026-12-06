@@ -79,6 +79,7 @@ func toggle_menu() -> void:
 	opened = not opened
 	if tank_mode:
 		if opened:
+			sync_tank_counts()
 			previous_emulation = Input.emulate_mouse_from_touch
 			district.set_menu_input(true)
 			panel.show()
@@ -162,7 +163,8 @@ func build_menu() -> void:
 	if not tank_mode: build_match_controls()
 	else:
 		# These controls are infantry-only; release unused nodes rather than orphaning them.
-		for unused in [network_status,blue_count,red_count,address,port,host_button,join_button,leave_button]:
+		build_tank_counts()
+		for unused in [network_status,address,port,host_button,join_button,leave_button]:
 			unused.free()
 	section("USER INTERFACE")
 	if not tank_mode: toggle("auto_open_doors","Auto-open nearby doors")
@@ -528,8 +530,29 @@ func build_match_controls() -> void:
 	network_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(network_status)
 
+func build_tank_counts() -> void:
+	section("TANK / MATCH")
+	for control in [blue_count,red_count]:
+		control.min_value=0
+		control.max_value=district.MAX_BOTS
+		control.step=1
+		control.value_changed.connect(func(_value: float): district.set_counts(int(blue_count.value),int(red_count.value)))
+	row("Blue NPCs").add_child(blue_count)
+	row("Red NPCs").add_child(red_count)
+	sync_tank_counts()
+
+func sync_tank_counts() -> void:
+	var editable: bool = district.mode!="client" and district.round_phase!="results"
+	blue_count.editable=editable
+	red_count.editable=editable
+	blue_count.set_value_no_signal(district.counts[0])
+	red_count.set_value_no_signal(district.counts[1])
+
 func _process(_delta: float) -> void:
-	if not opened or tank_mode: return
+	if not opened: return
+	if tank_mode:
+		sync_tank_counts()
+		return
 	var arena: Node = district.arena
 	network_status.text = arena.status
 	blue_count.editable = arena.mode != "client"

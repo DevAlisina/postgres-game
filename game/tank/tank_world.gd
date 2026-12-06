@@ -14,6 +14,8 @@ const MAP_ID := "dust_basin"
 const STEP := .05
 const RELOAD := 2.5
 const MAX_HP := 100
+const MAX_BOTS := 6
+const HULL_HALF := Vector2(1.95,3.02)
 var mode := "offline"
 var round_phase := "warmup"
 var round_left := 10.0
@@ -21,6 +23,7 @@ var duration := 300
 var scores := [0,0]
 var standings := []
 var actors := {}
+var counts := [3,3]
 var profiles := {}
 var next_number := 2
 var local_id := 1
@@ -130,8 +133,7 @@ func _ready() -> void:
 			local = add_tank(1,local_team,nickname,"1",0)
 			view_yaw = local.rotation.y
 			aim_world_yaw=view_yaw
-			for team in range(2):
-				for i in range(3): add_tank(-1-team*3-i,team,"NPC %d" % (team*3+i+1),"B%d" % (team*3+i+1),i+1)
+			set_counts(3,3)
 			if launch.get("mode")=="host":
 				var peer := ENetMultiplayerPeer.new()
 				if peer.create_server(port,7)!=OK:
@@ -239,26 +241,82 @@ func nearest_cell(p: Vector3) -> Vector2i:
 				if nav.region.has_point(n) and not nav.is_point_solid(n): return n
 	return c
 
-func spawn_pos(team: int,slot: int) -> Vector3:
+# Separating-axis test for two oriented hull rectangles (XZ plane).
+func hull_overlap(p: Vector2,yaw: float,q: Vector2,other_yaw: float) -> bool:
+	var d := q-p
+	if d.length_squared()>53.0: return false
+	var u := Vector2.RIGHT.rotated(-yaw)
+	var v := Vector2.DOWN.rotated(-yaw)
+	var a := Vector2.RIGHT.rotated(-other_yaw)
+	var b := Vector2.DOWN.rotated(-other_yaw)
+	for axis in [u,v,a,b]:
+		var r := HULL_HALF.x*absf(axis.dot(u))+HULL_HALF.y*absf(axis.dot(v))
+		var t := HULL_HALF.x*absf(axis.dot(a))+HULL_HALF.y*absf(axis.dot(b))
+		if absf(d.dot(axis))>=r+t: return false
+	return true
+
+func clear_hulls(p: Vector2,yaw: float,ignore: Node = null) -> bool:
+	for other in actors.values():
+		if other==ignore or other.hp<=0: continue
+		if hull_overlap(p,yaw,Vector2(other.position.x,other.position.z),other.rotation.y): return false
+	return true
+
+func pose_clear(p: Vector2,yaw: float,ignore: Node = null) -> bool:
+	return can_occupy(p,yaw) and clear_hulls(p,yaw,ignore)
+
+func spawn_pos(team: int,slot: int,ignore: Node = null) -> Vector3:
 	var x := -86.0 if team==0 else 106.0
 	var z := 12.0 + ceili(slot/2.0)*9.0*(1 if slot%2==1 else -1)
 	var cell := nearest_cell(Vector3(x,0,z))
-	var best := cell
-	var distance := INF
-	for dx in range(-4,5):
-		for dz in range(-4,5):
-			var candidate := cell+Vector2i(dx,dz)
-			if not nav.region.has_point(candidate) or nav.is_point_solid(candidate): continue
-			var point := Vector3(candidate.x*4,0,candidate.y*4)
-			var occupied := false
-			for unit in actors.values():
-				if unit.hp>0 and Vector2(unit.position.x,unit.position.z).distance_to(Vector2(point.x,point.z))<7: occupied=true; break
-			if not occupied and Vector2(dx,dz).length_squared()<distance:
+	var yaw := -PI/2 if team==0 else PI/2
+	# Search wider if the usual spawn area is occupied.
+	for radius in [4,12,29,58]:
+		var best := Vector2i.ZERO
+		var distance := INF
+		for dx in range(-radius,radius+1):
+			for dz in range(-radius,radius+1):
+				var candidate := cell+Vector2i(dx,dz)
+				if not nav.region.has_point(candidate) or nav.is_point_solid(candidate): continue
+				if Vector2(dx,dz).length_squared()>=distance: continue
+				if not pose_clear(Vector2(candidate)*4,yaw,ignore): continue
 				best=candidate
 				distance=Vector2(dx,dz).length_squared()
-	x = best.x*4
-	z = best.y*4
-	return Vector3(x,Terrain.deck(x,z)+.06,z)
+		if distance<INF:
+			x=best.x*4
+			z=best.y*4
+			return Vector3(x,Terrain.deck(x,z)+.06,z)
+	return Vector3.INF
+
+# Keep the original six bot IDs stable; extra slots use a distinct range.
+func bot_id(team: int,slot: int) -> int:
+	return -1-team*3-slot if slot<3 else -7-team*(MAX_BOTS-3)-(slot-3)
+
+func set_counts(blue: int,red: int) -> void:
+	if mode=="client" or round_phase=="results": return
+	var requested := [clampi(blue,0,MAX_BOTS),clampi(red,0,MAX_BOTS)]
+	for team in range(2):
+		for i in range(MAX_BOTS-1,-1,-1):
+			var id := bot_id(team,i)
+			if i>=requested[team] and actors.has(id):
+				var unit: Node = actors[id]
+				actors.erase(id)
+				profiles.erase(id)
+				unit.collision_layer=0
+				# A newly added bot must not inherit a removed bot's in-flight shot.
+				for shell in shells:
+					if shell.source==id: shell.source=0
+				unit.queue_free()
+		for i in range(requested[team]):
+			var id := bot_id(team,i)
+			if not actors.has(id):
+				var label := "B%d" % -id
+				add_tank(id,team,"NPC %d" % -id,label,i+1)
+	refresh_counts()
+
+func refresh_counts() -> void:
+	counts=[0,0]
+	for unit in actors.values():
+		if unit.id<0: counts[unit.team]+=1
 
 func add_tank(id: int,team: int,player_name: String,number: String,slot: int) -> Node:
 	var unit := Tank.new()
@@ -268,7 +326,13 @@ func add_tank(id: int,team: int,player_name: String,number: String,slot: int) ->
 	unit.nickname = Flow.clean_name(player_name)
 	unit.number = number
 	add_child(unit)
-	unit.reset_at(spawn_pos(team,slot),-PI/2 if team==0 else PI/2)
+	var at := spawn_pos(team,slot) if mode!="client" else Vector3.ZERO
+	if at.is_finite(): unit.reset_at(at,-PI/2 if team==0 else PI/2)
+	else:
+		unit.hp=0
+		unit.visible=false
+		unit.collision_layer=0
+		unit.respawn=1.0
 	unit.target_pos = unit.position
 	unit.target_yaw = unit.rotation.y
 	unit.set_meta("slot",slot)
@@ -371,7 +435,10 @@ func _physics_process(delta: float) -> void:
 		for unit in actors.values():
 			if unit.hp<=0:
 				unit.respawn-=delta
-				if unit.respawn<=0: unit.reset_at(spawn_pos(unit.team,unit.get_meta("slot")), -PI/2 if unit.team==0 else PI/2)
+				if unit.respawn<=0:
+					var at := spawn_pos(unit.team,unit.get_meta("slot"),unit)
+					if at.is_finite(): unit.reset_at(at,-PI/2 if unit.team==0 else PI/2)
+					else: unit.respawn=1.0
 				unit.visual_pose(delta)
 				continue
 			if unit.id==1:
@@ -397,30 +464,52 @@ func _physics_process(delta: float) -> void:
 func drive(unit: Node,delta: float) -> void:
 	var old: Vector3 = unit.position
 	var old_yaw: float = unit.rotation.y
-	var drive_input: Vector2 = unit.move if round_phase=="live" else Vector2.ZERO
+	var drive_input: Vector2 = unit.move.limit_length() if round_phase=="live" else Vector2.ZERO
+	# Shared progressive steering; light joystick input is easier to control.
+	drive_input.x=signf(drive_input.x)*pow(absf(drive_input.x),1.2)
 	var desired := -drive_input.y*(8.5 if drive_input.y<=0 else 3.5)
 	unit.speed=move_toward(unit.speed,desired,(4.5 if absf(desired)<absf(unit.speed) else 2.3)*delta)
-	unit.turn=lerpf(unit.turn,-drive_input.x*.75,1-exp(-5*delta))
+	unit.turn=lerpf(unit.turn,-drive_input.x*.75,1-exp(-8*delta))
 	var new_yaw: float = old_yaw+unit.turn*delta
-	if is_equal_approx(new_yaw,old_yaw) or can_occupy(Vector2(unit.position.x,unit.position.z),new_yaw): unit.rotation.y=new_yaw
+	if is_equal_approx(new_yaw,old_yaw) or pose_clear(Vector2(unit.position.x,unit.position.z),new_yaw,unit): unit.rotation.y=new_yaw
 	else: unit.turn=0
 	var next: Vector3 = unit.position-unit.global_basis.z*unit.speed*delta
 	if absf(unit.speed)<.0001: pass
-	elif can_occupy(Vector2(next.x,next.z),unit.rotation.y):
-		var blocked := false
-		for other in actors.values():
-			if other!=unit and other.hp>0 and other.position.distance_squared_to(next)<34: blocked=true; break
-		if not blocked:
-			unit.position=Vector3(next.x,Terrain.deck(next.x,next.z)+.06,next.z)
-		else: unit.speed=0
+	elif pose_clear(Vector2(next.x,next.z),unit.rotation.y,unit):
+		unit.position=Vector3(next.x,Terrain.deck(next.x,next.z)+.06,next.z)
 	else: unit.speed=0
+	if unit.id<0:
+		if absf(drive_input.y)>.35 and unit.position.distance_squared_to(old)<.000001:
+			unit.blocked_time+=delta
+		else: unit.blocked_time=maxf(0,unit.blocked_time-delta*2)
 	unit.turret.rotation.y=rotate_toward(unit.turret.rotation.y,wrapf(unit.aim_yaw-unit.rotation.y,-PI,PI),delta*1.9)
 	unit.tube.rotation.x=lerpf(unit.tube.rotation.x,clampf(unit.aim_pitch-unit.model.rotation.x,-.27,.30),1-exp(-6*delta))
 	unit.animate_tracks((unit.position-old).dot(-unit.global_basis.z),angle_difference(old_yaw,unit.rotation.y))
 	unit.visual_pose(delta)
 
+func bot_path(unit: Node,target: Node) -> PackedVector2Array:
+	var start := nearest_cell(unit.position)
+	var goal := nearest_cell(target.position)
+	var temporary: Array[Vector2i] = []
+	for other in actors.values():
+		if other==unit or other==target or other.hp<=0: continue
+		if other.position.distance_squared_to(unit.position)>45.0*45.0: continue
+		var center := nearest_cell(other.position)
+		for dx in range(-1,2):
+			for dz in range(-1,2):
+				var cell := center+Vector2i(dx,dz)
+				if cell==start or cell==goal or not nav.region.has_point(cell) or nav.is_point_solid(cell): continue
+				var p := Vector2(cell)*4
+				if p.distance_squared_to(Vector2(other.position.x,other.position.z))>36: continue
+				nav.set_point_solid(cell,true)
+				temporary.append(cell)
+	var result := nav.get_point_path(start,goal,true)
+	for cell in temporary: nav.set_point_solid(cell,false)
+	return result
+
 func bot_input(unit: Node,delta: float) -> void:
 	unit.rethink-=delta
+	unit.aim_rethink-=delta
 	var target: Node
 	var dist := INF
 	for other in actors.values():
@@ -430,22 +519,34 @@ func bot_input(unit: Node,delta: float) -> void:
 	unit.action=false
 	unit.move=Vector2.ZERO
 	if not is_instance_valid(target): return
-	var offset: Vector3 = target.position+Vector3.UP*1.4-unit.turret.global_position
-	unit.aim_yaw=atan2(-offset.x,-offset.z)
-	unit.aim_pitch=atan2(offset.y,Vector2(offset.x,offset.z).length())
+	# Sample the visual target periodically instead of perfect per-frame tracking.
+	if unit.aim_rethink<=0:
+		unit.aim_rethink=.35
+		var offset: Vector3 = target.position+Vector3.UP*1.4-unit.turret.global_position
+		unit.aim_yaw=atan2(-offset.x,-offset.z)+randf_range(-.025,.025)
+		unit.aim_pitch=atan2(offset.y,Vector2(offset.x,offset.z).length())+randf_range(-.012,.012)
 	var visible := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(unit.position+Vector3.UP*2,target.position+Vector3.UP*2,1)).is_empty()
 	if visible and dist<3600:
 		unit.action=absf(angle_difference(unit.rotation.y+unit.turret.rotation.y,unit.aim_yaw))<.12
-		if dist<500: return
+	if unit.blocked_time>.6 and unit.recovery_left<=0:
+		unit.recovery_left=1.4
+		unit.recovery_side=-unit.recovery_side
+		unit.blocked_time=0
+	if unit.recovery_left>0:
+		unit.recovery_left=maxf(0,unit.recovery_left-delta)
+		unit.move=Vector2(unit.recovery_side,0.8 if unit.recovery_left>.55 else 0.0)
+		if unit.recovery_left<=0: unit.rethink=0; unit.blocked_time=0
+		return
+	if visible and dist<500: return
 	if unit.rethink<=0:
 		unit.rethink=1.1
-		unit.path=nav.get_point_path(nearest_cell(unit.position),nearest_cell(target.position),true)
+		unit.path=bot_path(unit,target)
 		if unit.path.size()>0: unit.path.remove_at(0)
 	while unit.path.size()>0 and Vector2(unit.position.x,unit.position.z).distance_to(unit.path[0])<3.2: unit.path.remove_at(0)
 	if unit.path.is_empty(): return
 	var waypoint: Vector2 = unit.path[0]-Vector2(unit.position.x,unit.position.z)
 	var error := angle_difference(unit.rotation.y,atan2(-waypoint.x,-waypoint.y))
-	unit.move=Vector2(clampf(-error*2,-1,1),-1 if absf(error)<.9 else 0)
+	unit.move=Vector2(clampf(-error*2,-1,1),-1 if absf(error)<.9 else 0).limit_length()
 
 func update_camera(delta: float) -> void:
 	if not is_instance_valid(local): return
@@ -600,6 +701,7 @@ func state_update(seq: int,states: Array,tally: Array,phase: String,left: float)
 		if id==local_id: local=unit
 	for id in actors.keys():
 		if not seen.has(id): actors[id].queue_free(); actors.erase(id)
+	refresh_counts()
 
 func finish() -> void:
 	round_phase="results"

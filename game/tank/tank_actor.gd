@@ -30,6 +30,10 @@ var target_turret := 0.0
 var target_tube := 0.0
 var path := PackedVector2Array()
 var rethink := 0.0
+var aim_rethink := 0.0
+var blocked_time := 0.0
+var recovery_left := 0.0
+var recovery_side := 1.0
 var tracks: Array = []
 var wheels: Array = []
 var left_travel := 0.0
@@ -240,6 +244,11 @@ func reset_at(at: Vector3,yaw: float) -> void:
 	tube.rotation.x = 0
 	speed = 0
 	turn = 0
+	path.clear()
+	rethink = 0
+	aim_rethink = 0
+	blocked_time = 0
+	recovery_left = 0
 	hp = 100
 	cooldown = 0
 	recoil = 0

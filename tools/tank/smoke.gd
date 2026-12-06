@@ -206,6 +206,31 @@ func verify() -> void:
 	for a in w.actors.values():
 		for b in w.actors.values():
 			if a!=b: assert(a.position.distance_to(b.position)>5)
+	# Side clearance must no longer use a circular exclusion zone.
+	assert(not w.hull_overlap(Vector2.ZERO,0,Vector2(4.1,0),0))
+	assert(w.hull_overlap(Vector2.ZERO,0,Vector2(3.5,0),0))
+	assert(w.hull_overlap(Vector2.ZERO,0,Vector2(0,5.9),0))
+	assert(not w.hull_overlap(Vector2.ZERO,0,Vector2(0,6.2),0))
+	assert(w.hull_overlap(Vector2.ZERO,PI/2,Vector2(4.5,0),0))
+	# Debug counts are independently adjustable down to zero and preserve the human.
+	assert(debug.blue_count.value==3 and debug.red_count.value==3)
+	debug.blue_count.value=0
+	debug.red_count.value=6
+	assert(w.counts==[0,6] and w.actors.size()==7 and w.actors.has(1))
+	for a in w.actors.values():
+		assert(w.pose_clear(Vector2(a.position.x,a.position.z),a.rotation.y,a))
+	debug.blue_count.value=3
+	debug.red_count.value=3
+	assert(w.counts==[3,3] and w.actors.size()==7 and w.actors.has(-4))
+	var original: Node=w.actors[-1]
+	original.blocked_time=1.0
+	w.bot_input(original,.016)
+	assert(original.recovery_left>0 and original.move.y>0)
+	original.reset_at(original.position,original.rotation.y)
+	var rect: Rect2=w.hud.control_rect("move")
+	w.hud.move_stick(rect.get_center()+Vector2(1,0))
+	assert(w.hud.stick==Vector2.ZERO)
+	print("PASS: oriented hull contacts, adjustable tank counts, recovery and touch dead zone")
 	w.round_phase="live"
 	w.round_left=100
 	var tank: Node=w.local

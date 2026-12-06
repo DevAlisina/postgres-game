@@ -44,7 +44,9 @@ func _notification(what: int) -> void:
 
 func move_stick(at: Vector2) -> void:
 	var rect := layout.rect("move",get_viewport_rect().size)
-	stick=((at-rect.get_center())/(rect.size.x*.5)).limit_length()
+	var raw := ((at-rect.get_center())/(rect.size.x*.5)).limit_length()
+	var magnitude := raw.length()
+	stick=Vector2.ZERO if magnitude<=.08 else raw.normalized()*((magnitude-.08)/.92)
 
 func look(delta: Vector2) -> void:
 	world.view_yaw=wrapf(world.view_yaw-delta.x*.005,-PI,PI)
